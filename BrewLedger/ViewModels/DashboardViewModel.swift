@@ -1,41 +1,28 @@
-//
-//  DashboardViewModel.swift
-//  BrewLedger
-//
-//  Created by Bapakardhie Pacarnya Yaya on 02/06/26.
-//
-
 import Foundation
 import Combine
 
 @MainActor
 final class DashboardViewModel: ObservableObject {
-
-    @Published var dashboard: DashboardResponse?
-
+    @Published var dashboard: DashboardStats?
     @Published var isLoading = false
-
     @Published var errorMessage: String?
 
+    private let dashboardService = DashboardService()
+
     func loadDashboard() async {
+        guard !isLoading else { return }
 
         isLoading = true
         errorMessage = nil
 
-        do {
-
-            dashboard =
-            try await APIClient.shared.get(
-                endpoint: "/api/dashboard",
-                responseType: DashboardResponse.self
-            )
-
-        } catch {
-
-            errorMessage =
-            error.localizedDescription
+        defer {
+            isLoading = false
         }
 
-        isLoading = false
+        do {
+            dashboard = try await dashboardService.getStats()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }

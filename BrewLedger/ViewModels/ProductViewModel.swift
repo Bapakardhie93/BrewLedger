@@ -20,26 +20,36 @@ final class ProductViewModel: ObservableObject {
     @Published
     var errorMessage: String?
 
-    private let service =
-    ProductService()
+    @Published var categories: [CategoryResponse] = []
 
     func loadProducts() async {
-
+        guard !isLoading else { return }
         isLoading = true
-
         errorMessage = nil
+        defer { isLoading = false }
 
         do {
-
-            products =
-            try await service.getProducts()
-
+            products = try await ProductService().getProducts()
         } catch {
-
-            errorMessage =
-            error.localizedDescription
+            errorMessage = error.localizedDescription
         }
+    }
 
-        isLoading = false
+    func loadCategories() async {
+        do {
+            categories = try await OperationsService.shared.categories()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func create(_ request: CreateProductRequest) async throws {
+        _ = try await OperationsService.shared.createProduct(request)
+        await loadProducts()
+    }
+
+    func update(id: Int, request: UpdateProductRequest) async throws {
+        _ = try await OperationsService.shared.updateProduct(id: id, request: request)
+        await loadProducts()
     }
 }

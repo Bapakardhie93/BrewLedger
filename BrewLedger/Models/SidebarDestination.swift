@@ -15,6 +15,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     case suppliers
     case purchaseOrders
     case transactions
+    case users
     case settings
 
     var id: String {
@@ -29,22 +30,25 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
             return "Dashboard"
 
         case .products:
-            return "Products"
+            return "Produk"
 
         case .ingredients:
-            return "Ingredients"
+            return "Bahan Baku"
 
         case .suppliers:
-            return "Suppliers"
+            return "Supplier"
 
         case .purchaseOrders:
-            return "Purchase Orders"
+            return "Persetujuan"
 
         case .transactions:
-            return "Transactions"
+            return "Monitor Orderan"
+
+        case .users:
+            return "Kelola Users"
 
         case .settings:
-            return "Settings"
+            return "Pengaturan"
         }
     }
 
@@ -53,7 +57,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         switch self {
 
         case .dashboard:
-            return "chart.bar"
+            return "square.grid.2x2"
 
         case .products:
             return "cup.and.saucer"
@@ -65,13 +69,32 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
             return "person.3"
 
         case .purchaseOrders:
-            return "doc.text"
+            return "bell"
 
         case .transactions:
             return "cart"
 
+        case .users:
+            return "person.2"
+
         case .settings:
             return "gear"
+        }
+    }
+
+    func isAvailable(for role: String) -> Bool {
+        let normalizedRole = role.replacingOccurrences(of: "ROLE_", with: "")
+        if normalizedRole == "ADMIN" { return true }
+
+        switch self {
+        case .products, .settings:
+            return true
+        case .dashboard, .purchaseOrders, .transactions:
+            return normalizedRole == "MANAGEMENT"
+        case .ingredients, .suppliers:
+            return normalizedRole == "MANAGEMENT" || normalizedRole == "GUDANG"
+        case .users:
+            return false
         }
     }
 }
