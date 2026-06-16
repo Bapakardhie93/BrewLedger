@@ -12,7 +12,7 @@ final class LoginViewModel: ObservableObject {
 
     func login(session: SessionManager) async {
         guard !username.isEmpty, !password.isEmpty else {
-            errorMessage = "Please enter username and password"
+            errorMessage = "Username dan password wajib diisi."
             return
         }
         
@@ -29,9 +29,10 @@ final class LoginViewModel: ObservableObject {
                 password: password
             )
 
-            session.login(
+            try session.login(
                 token: response.token,
-                role: response.role
+                role: response.role,
+                username: response.username
             )
 
         } catch {

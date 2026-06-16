@@ -1,11 +1,31 @@
 import SwiftUI
 
 enum AppTheme {
-    static let orange = Color(red: 1.0, green: 0.30, blue: 0.03)
-    static let red = Color(red: 0.94, green: 0.05, blue: 0.03)
+    static let accent = Color(red: 0.96, green: 0.34, blue: 0.08)
+    static let orange = accent
+    static let red = Color(red: 0.91, green: 0.16, blue: 0.12)
+    static let amber = Color(red: 1.0, green: 0.66, blue: 0.10)
+    static let green = Color(red: 0.16, green: 0.72, blue: 0.43)
+    static let blue = Color(red: 0.16, green: 0.52, blue: 0.96)
     static let background = Color(nsColor: .windowBackgroundColor)
     static let card = Color(nsColor: .controlBackgroundColor)
-    static let border = Color.primary.opacity(0.08)
+    static let sidebar = Color(nsColor: .underPageBackgroundColor)
+    static let elevatedCard = Color.primary.opacity(0.035)
+    static let border = Color.primary.opacity(0.075)
+    static let accentSoft = accent.opacity(0.12)
+
+    enum Radius {
+        static let small: CGFloat = 10
+        static let medium: CGFloat = 15
+        static let large: CGFloat = 20
+    }
+
+    enum Spacing {
+        static let compact: CGFloat = 8
+        static let regular: CGFloat = 16
+        static let section: CGFloat = 24
+        static let page: CGFloat = 28
+    }
 }
 
 struct ModernPage<Content: View, Actions: View>: View {
@@ -28,11 +48,11 @@ struct ModernPage<Content: View, Actions: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.section) {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(title)
-                            .font(.system(size: 27, weight: .bold))
+                            .font(.system(size: 26, weight: .bold))
                         Text(subtitle)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -42,7 +62,7 @@ struct ModernPage<Content: View, Actions: View>: View {
                 }
                 content
             }
-            .padding(28)
+            .padding(AppTheme.Spacing.page)
             .frame(maxWidth: 1380)
             .frame(maxWidth: .infinity)
         }
@@ -81,13 +101,25 @@ struct ModernCard<Content: View>: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(AppTheme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .background(
+            ZStack {
+                AppTheme.card
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.018),
+                        .clear
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.medium))
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
+            RoundedRectangle(cornerRadius: AppTheme.Radius.medium)
                 .stroke(AppTheme.border, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.035), radius: 10, y: 4)
+        .shadow(color: .black.opacity(0.035), radius: 8, y: 3)
     }
 }
 
@@ -105,7 +137,7 @@ struct StatTile: View {
                     .foregroundStyle(tint)
                     .frame(width: 38, height: 38)
                     .background(tint.opacity(0.14))
-                    .clipShape(RoundedRectangle(cornerRadius: 11))
+                    .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.small))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(value).font(.system(size: 22, weight: .bold))
                     Text(title)
@@ -140,9 +172,9 @@ struct SearchField: View {
         .padding(.horizontal, 12)
         .frame(height: 38)
         .background(Color.primary.opacity(0.045))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.small))
         .overlay(
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: AppTheme.Radius.small)
                 .stroke(AppTheme.border, lineWidth: 1)
         )
     }
@@ -231,14 +263,8 @@ struct PrimaryActionLabel: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 15)
             .frame(height: 38)
-            .background(
-                LinearGradient(
-                    colors: [AppTheme.orange, AppTheme.red],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .background(AppTheme.accent)
+            .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.small))
     }
 }
 
@@ -304,6 +330,17 @@ extension Double {
 }
 
 extension String {
+    var normalizedRoleName: String {
+        replacingOccurrences(of: "ROLE_", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+    }
+
+    var normalizedIdentity: String {
+        trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+    }
+
     var apiDisplayDate: String {
         apiDate?.formatted(date: .abbreviated, time: .shortened) ?? self
     }

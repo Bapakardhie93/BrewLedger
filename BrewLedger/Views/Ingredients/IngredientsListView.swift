@@ -6,10 +6,19 @@ struct IngredientsListView: View {
     @State private var searchText = ""
     @State private var lowStockOnly = false
     @State private var showingCreate = false
+    @State private var editingIngredient: IngredientResponse?
+    @State private var stockRequestIngredient: IngredientResponse?
+    @State private var showingSubmit = false
+    @State private var showingUserDetail = false
+    @StateObject private var warehouseViewModel = WarehouseViewModel()
+    @StateObject private var activeUserViewModel = ActiveUserViewModel()
+    @StateObject private var stockRequestViewModel = WarehouseStockRequestViewModel()
 
     private var canCreate: Bool {
-        ["ADMIN", "ROLE_ADMIN", "GUDANG", "ROLE_GUDANG"].contains(session.role)
+        ["ADMIN", "GUDANG"].contains(session.normalizedRole)
     }
+
+    private var canSubmit: Bool { session.normalizedRole == "MANAGEMENT" }
 
     private var filteredIngredients: [IngredientResponse] {
         viewModel.ingredients.filter { ingredient in
@@ -27,8 +36,14 @@ struct IngredientsListView: View {
             subtitle: "Pantau stok, nilai persediaan, dan supplier"
         ) {
             HStack {
+                ActiveUserProfileView(
+                    user: activeUserViewModel.currentUser,
+                    isLoading: activeUserViewModel.isLoading || warehouseViewModel.isLoading
+                ) {
+                    showingUserDetail = true
+                }
                 Button {
-                    Task { await viewModel.load() }
+                    Task { await loadPage() }
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
@@ -37,6 +52,12 @@ struct IngredientsListView: View {
                 if canCreate {
                     Button { showingCreate = true } label: {
                         PrimaryActionLabel(title: "Tambah Bahan", icon: "plus")
+                    }
+                    .buttonStyle(.plain)
+                }
+                if canSubmit {
+                    Button { showingSubmit = true } label: {
+                        PrimaryActionLabel(title: "Ajukan Bahan Baku Baru", icon: "paperplane.fill")
                     }
                     .buttonStyle(.plain)
                 }
@@ -77,11 +98,46 @@ struct IngredientsListView: View {
             }
 
             content
+
+            StockMovementView(
+                movements: warehouseViewModel.response?.stockMovements ?? [],
+                message: warehouseViewModel.errorMessage
+            )
         }
-        .task { await viewModel.load() }
+        .task {
+            await loadPage()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .stockRequestsChanged)) { _ in
+            Task { await loadPage() }
+        }
         .sheet(isPresented: $showingCreate) {
-            IngredientFormView(viewModel: viewModel)
+            IngredientFormView(ingredient: nil, viewModel: viewModel)
         }
+        .sheet(item: $editingIngredient) { ingredient in
+            IngredientFormView(ingredient: ingredient, viewModel: viewModel)
+        }
+        .sheet(isPresented: $showingSubmit) {
+            SubmitNewIngredientView(viewModel: viewModel)
+        }
+        .sheet(item: $stockRequestIngredient) { ingredient in
+            StockUpdateRequestView(
+                ingredient: ingredient,
+                ingredients: viewModel.ingredients,
+                viewModel: stockRequestViewModel
+            )
+        }
+        .sheet(isPresented: $showingUserDetail) {
+            if let user = activeUserViewModel.currentUser {
+                UserDetailSheet(userID: user.id, fallback: user)
+            }
+        }
+    }
+
+    private func loadPage() async {
+        async let inventory: Void = viewModel.load()
+        await warehouseViewModel.load()
+        await activeUserViewModel.load(using: warehouseViewModel.response?.currentUser)
+        _ = await inventory
     }
 
     @ViewBuilder
@@ -100,7 +156,13 @@ struct IngredientsListView: View {
             ModernCard(title: "Inventori", subtitle: "\(filteredIngredients.count) bahan ditampilkan") {
                 VStack(spacing: 0) {
                     ForEach(filteredIngredients) { ingredient in
-                        IngredientRow(ingredient: ingredient)
+                        IngredientRow(
+                            ingredient: ingredient,
+                            canEdit: canCreate,
+                            canRequestStock: session.normalizedRole == "GUDANG",
+                            edit: { editingIngredient = ingredient },
+                            requestStock: { stockRequestIngredient = ingredient }
+                        )
                         if ingredient.id != filteredIngredients.last?.id {
                             Divider()
                         }
@@ -113,6 +175,10 @@ struct IngredientsListView: View {
 
 private struct IngredientRow: View {
     let ingredient: IngredientResponse
+    let canEdit: Bool
+    let canRequestStock: Bool
+    let edit: () -> Void
+    let requestStock: () -> Void
 
     var body: some View {
         HStack(spacing: 14) {
@@ -143,11 +209,36 @@ private struct IngredientRow: View {
                 .font(.caption)
                 .frame(width: 100, alignment: .trailing)
 
+            if let purchasePrice = ingredient.purchasePrice, let packSize = ingredient.packSize {
+                Text("\(purchasePrice.idr) / \(packSize.tidyNumber) \(ingredient.unit)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 150, alignment: .trailing)
+            }
+
             StatusPill(
                 text: ingredient.isLowStock ? "Stok Rendah" : "Aman",
                 color: ingredient.isLowStock ? .red : .green
             )
             .frame(width: 100)
+
+            if canEdit || canRequestStock {
+                VStack(alignment: .trailing, spacing: 6) {
+                    if canEdit {
+                        Button("Edit", systemImage: "pencil", action: edit)
+                            .buttonStyle(.borderless)
+                    }
+                    if canRequestStock {
+                        Button(
+                            "Permintaan Update Stok",
+                            systemImage: "shippingbox.and.arrow.backward",
+                            action: requestStock
+                        )
+                        .buttonStyle(.borderless)
+                    }
+                }
+                .frame(width: 175, alignment: .trailing)
+            }
         }
         .padding(.vertical, 12)
     }
@@ -155,6 +246,7 @@ private struct IngredientRow: View {
 
 private struct IngredientFormView: View {
     @Environment(\.dismiss) private var dismiss
+    let ingredient: IngredientResponse?
     @ObservedObject var viewModel: IngredientViewModel
     @State private var code = ""
     @State private var name = ""
@@ -162,12 +254,17 @@ private struct IngredientFormView: View {
     @State private var unit = ""
     @State private var minimumStock = ""
     @State private var costPrice = ""
+    @State private var purchasePrice = ""
+    @State private var packSize = ""
     @State private var isSaving = false
     @State private var errorMessage: String?
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetFormHeader(title: "Tambah Bahan Baku", subtitle: "Stok awal otomatis 0")
+            SheetFormHeader(
+                title: ingredient == nil ? "Tambah Bahan Baku" : "Edit Bahan Baku",
+                subtitle: ingredient == nil ? "Stok awal otomatis 0" : "Perbarui harga dan ukuran kemasan"
+            )
             Divider()
             Form {
                 if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
@@ -181,7 +278,12 @@ private struct IngredientFormView: View {
                 }
                 TextField("Satuan, contoh: gram/ml", text: $unit)
                 TextField("Minimum stok", text: $minimumStock)
-                TextField("Harga pokok per unit", text: $costPrice)
+                TextField("Harga kemasan", text: $purchasePrice)
+                TextField("Isi kemasan", text: $packSize)
+                if let price = Double(purchasePrice), let size = Double(packSize), size > 0 {
+                    Text("Harga per \(unit.isEmpty ? "unit" : unit): \((price / size).idr)")
+                        .foregroundStyle(.secondary)
+                }
             }
             .formStyle(.grouped)
             .padding(10)
@@ -189,17 +291,29 @@ private struct IngredientFormView: View {
             SheetFormFooter(
                 isSaving: isSaving,
                 isValid: isValid,
-                saveTitle: "Simpan Bahan",
+                saveTitle: ingredient == nil ? "Simpan Bahan" : "Simpan Perubahan",
                 save: { Task { await save() } }
             )
         }
         .frame(width: 520, height: 520)
-        .onAppear { supplierID = viewModel.suppliers.first?.id ?? 0 }
+        .onAppear {
+            supplierID = viewModel.suppliers.first?.id ?? 0
+            guard let ingredient else { return }
+            code = ingredient.code
+            name = ingredient.name
+            supplierID = viewModel.suppliers.first(where: { $0.name == ingredient.supplierName })?.id ?? supplierID
+            unit = ingredient.unit
+            minimumStock = ingredient.minimumStock.tidyNumber
+            purchasePrice = ingredient.purchasePrice.map { $0.tidyNumber } ?? ""
+            packSize = ingredient.packSize.map { $0.tidyNumber } ?? ""
+        }
     }
 
     private var isValid: Bool {
         !code.isEmpty && !name.isEmpty && supplierID != 0 && !unit.isEmpty
-            && Double(minimumStock) != nil && Double(costPrice) != nil
+            && (Double(minimumStock) ?? -1) >= 0
+            && (Double(purchasePrice) ?? 0) > 0
+            && (Double(packSize) ?? 0) > 0
     }
 
     private func save() async {
@@ -207,16 +321,21 @@ private struct IngredientFormView: View {
         errorMessage = nil
         defer { isSaving = false }
         do {
-            try await viewModel.create(
-                CreateIngredientRequest(
-                    code: code,
-                    name: name,
-                    supplierId: supplierID,
-                    unit: unit,
-                    minimumStock: Double(minimumStock) ?? 0,
-                    costPrice: Double(costPrice) ?? 0
-                )
+            let request = CreateIngredientRequest(
+                code: code,
+                name: name,
+                supplierId: supplierID,
+                unit: unit,
+                minimumStock: Double(minimumStock) ?? 0,
+                costPrice: 0,
+                purchasePrice: Double(purchasePrice) ?? 0,
+                packSize: Double(packSize) ?? 0
             )
+            if let ingredient {
+                try await viewModel.update(id: ingredient.id, request: request)
+            } else {
+                try await viewModel.create(request)
+            }
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

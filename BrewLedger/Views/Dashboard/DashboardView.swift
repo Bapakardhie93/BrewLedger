@@ -2,24 +2,40 @@ import SwiftUI
 import Charts
 
 private enum DashboardTheme {
-    static let orange = Color(red: 1.0, green: 0.30, blue: 0.03)
-    static let red = Color(red: 0.94, green: 0.05, blue: 0.03)
-    static let background = Color(nsColor: .windowBackgroundColor)
-    static let card = Color(nsColor: .controlBackgroundColor)
-    static let border = Color.primary.opacity(0.08)
+    static let orange = AppTheme.accent
+    static let red = AppTheme.red
+    static let amber = AppTheme.amber
+    static let green = AppTheme.green
+    static let blue = AppTheme.blue
+    static let background = AppTheme.background
+    static let card = AppTheme.card
+    static let border = AppTheme.border
 }
 
 struct DashboardView: View {
-    @StateObject private var viewModel = DashboardViewModel()
+    @ObservedObject private var viewModel: DashboardViewModel
     @AppStorage("compact_dashboard") private var compactDashboard = false
+
+    init(viewModel: DashboardViewModel) {
+        self.viewModel = viewModel
+    }
 
     var body: some View {
         ZStack {
             DashboardTheme.background.ignoresSafeArea()
+            LinearGradient(
+                colors: [
+                    DashboardTheme.orange.opacity(0.045),
+                    .clear,
+                    DashboardTheme.blue.opacity(0.025)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
 
             if viewModel.isLoading && viewModel.dashboard == nil {
-                ProgressView("Memuat dashboard...")
-                    .controlSize(.large)
+                DashboardLoadingView()
             } else if let dashboard = viewModel.dashboard {
                 dashboardContent(dashboard)
             } else {
@@ -29,7 +45,7 @@ struct DashboardView: View {
                     Text(viewModel.errorMessage ?? "Data dashboard gagal dimuat.")
                 } actions: {
                     Button("Coba Lagi") {
-                        Task { await viewModel.loadDashboard() }
+                        Task { await viewModel.loadDashboard(forceRefresh: true) }
                     }
                 }
             }
@@ -47,47 +63,49 @@ struct DashboardView: View {
                         generatedAt: dashboard.generatedAt,
                         isRefreshing: viewModel.isLoading
                     ) {
-                        Task { await viewModel.loadDashboard() }
+                        Task { await viewModel.loadDashboard(forceRefresh: true) }
                     }
 
+                    BusinessPulseCard(dashboard: dashboard)
+
                     LazyVGrid(
-                        columns: [
-                            GridItem(.adaptive(minimum: 205, maximum: 360), spacing: 16)
-                        ],
+                        columns: metricColumns(for: proxy.size.width),
                         spacing: 16
                     ) {
                         MetricCard(
                             title: "Penjualan Hari Ini",
                             value: dashboard.todaySales.rupiah,
-                            icon: "dollarsign",
-                            tint: .orange,
-                            change: dashboard.salesChangePercentage
+                            icon: "chart.line.uptrend.xyaxis",
+                            tint: DashboardTheme.orange,
+                            change: dashboard.salesChangePercentage,
+                            caption: "dibanding kemarin"
                         )
                         MetricCard(
                             title: "Transaksi Hari Ini",
                             value: "\(dashboard.todayTransactions)",
-                            icon: "receipt",
-                            tint: .blue,
-                            change: dashboard.transactionChangePercentage
+                            icon: "receipt.fill",
+                            tint: DashboardTheme.blue,
+                            change: dashboard.transactionChangePercentage,
+                            caption: "order selesai"
                         )
                         MetricCard(
                             title: "Stok Kritis",
                             value: "\(dashboard.criticalStockCount) bahan",
                             icon: "shippingbox.fill",
-                            tint: .green
+                            tint: DashboardTheme.green,
+                            caption: "perlu restock"
                         )
                         MetricCard(
                             title: "Pending Approval",
                             value: "\(dashboard.pendingApprovalCount)",
-                            icon: "bell",
-                            tint: .yellow
+                            icon: "bell.badge.fill",
+                            tint: DashboardTheme.amber,
+                            caption: "menunggu tindakan"
                         )
                     }
 
                     LazyVGrid(
-                        columns: [
-                            GridItem(.adaptive(minimum: 260, maximum: 520), spacing: 16)
-                        ],
+                        columns: summaryColumns(for: proxy.size.width),
                         spacing: 16
                     ) {
                         RevenueCard(totalSales: dashboard.totalSales)
@@ -110,9 +128,10 @@ struct DashboardView: View {
                     if proxy.size.width >= 900 {
                         HStack(alignment: .top, spacing: 16) {
                             SalesTrendCard(days: dashboard.lastSevenDays)
-                                .frame(maxWidth: .infinity)
+                                .frame(maxWidth: .infinity, minHeight: 348)
                             CategoryChartCard(categories: dashboard.salesByCategory)
-                                .frame(width: max(300, proxy.size.width * 0.32))
+                                .frame(width: max(320, proxy.size.width * 0.33))
+                                .frame(minHeight: 348)
                         }
                     } else {
                         SalesTrendCard(days: dashboard.lastSevenDays)
@@ -138,9 +157,25 @@ struct DashboardView: View {
                 .frame(maxWidth: .infinity)
             }
             .refreshable {
-                await viewModel.loadDashboard()
+                await viewModel.loadDashboard(forceRefresh: true)
             }
         }
+    }
+
+    private func metricColumns(for width: CGFloat) -> [GridItem] {
+        let count = width >= 920 ? 4 : width >= 650 ? 2 : 1
+        return Array(
+            repeating: GridItem(.flexible(minimum: 0), spacing: 16),
+            count: count
+        )
+    }
+
+    private func summaryColumns(for width: CGFloat) -> [GridItem] {
+        let count = width >= 760 ? 3 : 1
+        return Array(
+            repeating: GridItem(.flexible(minimum: 0), spacing: 16),
+            count: count
+        )
     }
 }
 
@@ -150,22 +185,228 @@ private struct DashboardHeader: View {
     let refresh: () -> Void
 
     var body: some View {
-        HStack(alignment: .top) {
+        HStack(alignment: .center, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Dashboard Overview")
-                    .font(.system(size: 25, weight: .bold))
-                Text("Diperbarui \(generatedAt.dashboardDate)")
-                    .font(.caption)
+                Text("Selamat datang kembali")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DashboardTheme.orange)
+                Text("Ringkasan bisnis")
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                Text("Pantau penjualan, transaksi, dan kesehatan stok dalam satu tampilan.")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
 
             Spacer()
 
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(DashboardTheme.green)
+                    .frame(width: 7, height: 7)
+                Text("Data tersinkron")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+
             Button(action: refresh) {
-                Label(isRefreshing ? "Memuat" : "Refresh", systemImage: "arrow.clockwise")
+                if isRefreshing {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
             }
             .buttonStyle(.bordered)
+            .controlSize(.large)
             .disabled(isRefreshing)
+            .help("Perbarui data")
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Terakhir diperbarui")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.tertiary)
+                Text(generatedAt.dashboardDate)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 108, alignment: .leading)
+        }
+    }
+}
+
+private struct DashboardLoadingView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 9) {
+                    loadingBar(width: 120, height: 10)
+                    loadingBar(width: 260, height: 28)
+                    loadingBar(width: 390, height: 12)
+                }
+
+                loadingPanel(height: 142)
+
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: 16),
+                        count: 4
+                    ),
+                    spacing: 16
+                ) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        loadingPanel(height: 158)
+                    }
+                }
+
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: 16),
+                        count: 3
+                    ),
+                    spacing: 16
+                ) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        loadingPanel(height: 132)
+                    }
+                }
+
+                HStack(spacing: 16) {
+                    loadingPanel(height: 300)
+                    loadingPanel(height: 300)
+                        .frame(maxWidth: 410)
+                }
+            }
+            .padding(28)
+            .frame(maxWidth: 1380)
+            .frame(maxWidth: .infinity)
+        }
+        .overlay(alignment: .topTrailing) {
+            ProgressView()
+                .controlSize(.small)
+                .padding(28)
+        }
+        .accessibilityLabel("Memuat data dashboard")
+    }
+
+    private func loadingPanel(height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 18)
+            .fill(Color.primary.opacity(0.045))
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .overlay(
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(DashboardTheme.border)
+            )
+    }
+
+    private func loadingBar(width: CGFloat, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: height / 2)
+            .fill(Color.primary.opacity(0.065))
+            .frame(width: width, height: height)
+    }
+}
+
+private struct BusinessPulseCard: View {
+    let dashboard: DashboardStats
+
+    private var targetProgress: Double {
+        min(max(Double(dashboard.todayTransactions) / 100, 0), 1)
+    }
+
+    var body: some View {
+        DashboardCard {
+            HStack(spacing: 26) {
+                VStack(alignment: .leading, spacing: 15) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(DashboardTheme.green)
+                            .frame(width: 7, height: 7)
+                            .shadow(color: DashboardTheme.green.opacity(0.6), radius: 5)
+                        Text("PERFORMA HARI INI")
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(1.2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Text(dashboard.todaySales.rupiah)
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .minimumScaleFactor(0.7)
+
+                    HStack(spacing: 10) {
+                        ChangeBadge(value: dashboard.salesChangePercentage)
+                        Text("Pendapatan berjalan dari \(dashboard.todayTransactions) transaksi")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Divider()
+                    .frame(height: 115)
+
+                VStack(alignment: .leading, spacing: 13) {
+                    HStack {
+                        Text("Aktivitas 7 hari")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text(dashboard.lastSevenDays.map(\.sales).reduce(0, +).compactCurrency)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(DashboardTheme.orange)
+                    }
+
+                    if dashboard.lastSevenDays.contains(where: { $0.sales > 0 }) {
+                        Chart(dashboard.lastSevenDays) { day in
+                            AreaMark(
+                                x: .value("Hari", day.dayLabel),
+                                y: .value("Penjualan", day.sales)
+                            )
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [DashboardTheme.orange.opacity(0.28), .clear],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+
+                            LineMark(
+                                x: .value("Hari", day.dayLabel),
+                                y: .value("Penjualan", day.sales)
+                            )
+                            .foregroundStyle(DashboardTheme.orange)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        }
+                        .chartXAxis(.hidden)
+                        .chartYAxis(.hidden)
+                        .frame(height: 78)
+                    } else {
+                        HStack(spacing: 8) {
+                            Image(systemName: "chart.line.flattrend.xyaxis")
+                            Text("Belum ada aktivitas penjualan")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity, minHeight: 78)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+
+                Divider()
+                    .frame(height: 115)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Target transaksi")
+                        .font(.subheadline.weight(.semibold))
+                    Text("\(dashboard.todayTransactions) / 100")
+                        .font(.system(size: 23, weight: .bold, design: .rounded))
+                    ProgressView(value: targetProgress)
+                        .tint(DashboardTheme.green)
+                    Text("\(Int(targetProgress * 100))% target harian tercapai")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: 190, alignment: .leading)
+            }
+            .padding(.vertical, 4)
         }
     }
 }
@@ -176,42 +417,72 @@ private struct MetricCard: View {
     let icon: String
     let tint: Color
     var change: Double?
+    let caption: String
 
     var body: some View {
         DashboardCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 34, height: 34)
-                    .background(tint.opacity(0.14))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Image(systemName: icon)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 36, height: 36)
+                        .background(tint.opacity(0.13))
+                        .clipShape(RoundedRectangle(cornerRadius: 11))
 
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Spacer()
+
+                    Image(systemName: "arrow.up.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.tertiary)
+                }
 
                 Text(value)
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
 
-                if let change {
-                    Label(
-                        "\(abs(change), specifier: "%.1f")% dari kemarin",
-                        systemImage: change >= 0 ? "arrow.up" : "arrow.down"
-                    )
-                    .font(.caption2)
-                    .foregroundStyle(change >= 0 ? .green : .red)
-                } else {
-                    Text("Perlu perhatian")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.caption.weight(.semibold))
+                        Text(caption)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let change {
+                        ChangeBadge(value: change)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minHeight: 142)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(tint)
+                .frame(width: 3, height: 54)
+                .opacity(0.72)
+                .padding(.leading, 1)
+        }
+        .frame(minHeight: 158)
+    }
+}
+
+private struct ChangeBadge: View {
+    let value: Double
+
+    var body: some View {
+        Label(
+            "\(abs(value), specifier: "%.1f")%",
+            systemImage: value >= 0 ? "arrow.up.right" : "arrow.down.right"
+        )
+        .font(.system(size: 10, weight: .bold))
+        .foregroundStyle(value >= 0 ? DashboardTheme.green : DashboardTheme.red)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background((value >= 0 ? DashboardTheme.green : DashboardTheme.red).opacity(0.11))
+        .clipShape(Capsule())
     }
 }
 
@@ -277,39 +548,43 @@ private struct SalesTrendCard: View {
 
     var body: some View {
         DashboardCard(title: "Tren Penjualan", subtitle: "7 hari terakhir") {
-            Chart(days) { day in
-                AreaMark(
-                    x: .value("Hari", day.dayLabel),
-                    y: .value("Penjualan", day.sales)
-                )
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [DashboardTheme.orange.opacity(0.24), .clear],
-                        startPoint: .top,
-                        endPoint: .bottom
+            if days.contains(where: { $0.sales > 0 }) {
+                Chart(days) { day in
+                    AreaMark(
+                        x: .value("Hari", day.dayLabel),
+                        y: .value("Penjualan", day.sales)
                     )
-                )
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [DashboardTheme.orange.opacity(0.24), .clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
 
-                LineMark(
-                    x: .value("Hari", day.dayLabel),
-                    y: .value("Penjualan", day.sales)
-                )
-                .foregroundStyle(DashboardTheme.orange)
-                .lineStyle(StrokeStyle(lineWidth: 2.5))
-                .interpolationMethod(.catmullRom)
-            }
-            .chartYAxis {
-                AxisMarks { value in
-                    AxisGridLine(stroke: StrokeStyle(dash: [3]))
-                        .foregroundStyle(.secondary.opacity(0.18))
-                    AxisValueLabel {
-                        if let amount = value.as(Double.self) {
-                            Text(amount.compactCurrency)
+                    LineMark(
+                        x: .value("Hari", day.dayLabel),
+                        y: .value("Penjualan", day.sales)
+                    )
+                    .foregroundStyle(DashboardTheme.orange)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5))
+                }
+                .chartYAxis {
+                    AxisMarks { value in
+                        AxisGridLine(stroke: StrokeStyle(dash: [3]))
+                            .foregroundStyle(.secondary.opacity(0.18))
+                        AxisValueLabel {
+                            if let amount = value.as(Double.self) {
+                                Text(amount.compactCurrency)
+                            }
                         }
                     }
                 }
+                .frame(height: 235)
+            } else {
+                DashboardEmptyState(text: "Belum ada penjualan dalam 7 hari terakhir")
+                    .frame(height: 235)
             }
-            .frame(height: 235)
         }
     }
 }
@@ -359,22 +634,27 @@ private struct TransactionVolumeCard: View {
 
     var body: some View {
         DashboardCard(title: "Volume Transaksi Harian", subtitle: "Jumlah order per hari") {
-            Chart(days) { day in
-                BarMark(
-                    x: .value("Hari", day.dayLabel),
-                    y: .value("Transaksi", day.transactionCount)
-                )
-                .foregroundStyle(DashboardTheme.orange.opacity(0.82))
-                .cornerRadius(5)
-            }
-            .chartYAxis {
-                AxisMarks { _ in
-                    AxisGridLine(stroke: StrokeStyle(dash: [3]))
-                        .foregroundStyle(.secondary.opacity(0.18))
-                    AxisValueLabel()
+            if days.contains(where: { $0.transactionCount > 0 }) {
+                Chart(days) { day in
+                    BarMark(
+                        x: .value("Hari", day.dayLabel),
+                        y: .value("Transaksi", day.transactionCount)
+                    )
+                    .foregroundStyle(DashboardTheme.orange.opacity(0.82))
+                    .cornerRadius(5)
                 }
+                .chartYAxis {
+                    AxisMarks { _ in
+                        AxisGridLine(stroke: StrokeStyle(dash: [3]))
+                            .foregroundStyle(.secondary.opacity(0.18))
+                        AxisValueLabel()
+                    }
+                }
+                .frame(height: 180)
+            } else {
+                DashboardEmptyState(text: "Belum ada volume transaksi")
+                    .frame(height: 180)
             }
-            .frame(height: 180)
         }
     }
 }
@@ -533,7 +813,6 @@ private struct DashboardCard<Content: View>: View {
     var title: String?
     var subtitle: String?
     @ViewBuilder let content: Content
-
     init(
         title: String? = nil,
         subtitle: String? = nil,
@@ -561,10 +840,19 @@ private struct DashboardCard<Content: View>: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(DashboardTheme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .background(
+            ZStack {
+                DashboardTheme.card
+                LinearGradient(
+                    colors: [Color.white.opacity(0.018), .clear],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
+            RoundedRectangle(cornerRadius: 18)
                 .stroke(DashboardTheme.border, lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.035), radius: 10, y: 4)
@@ -638,7 +926,17 @@ private extension String {
 
         let localFormatter = DateFormatter()
         localFormatter.locale = Locale(identifier: "en_US_POSIX")
-        localFormatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        return localFormatter.date(from: self)
+        for format in [
+            "yyyy-MM-dd'T'HH:mm:ss.SSSSSSS",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSSSS",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS",
+            "yyyy-MM-dd'T'HH:mm:ss"
+        ] {
+            localFormatter.dateFormat = format
+            if let date = localFormatter.date(from: self) {
+                return date
+            }
+        }
+        return nil
     }
 }

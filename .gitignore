@@ -1,0 +1,9 @@
+# Xcode build and user settings
+build/
+DerivedData/
+xcuserdata/
+*.moved-aside
+*.xcuserstate
+
+# OS files
+.DS_Store

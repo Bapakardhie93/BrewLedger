@@ -30,6 +30,11 @@ final class IngredientViewModel: ObservableObject {
         await load()
     }
 
+    func update(id: Int, request: CreateIngredientRequest) async throws {
+        _ = try await IngredientService.shared.update(id: id, request: request)
+        await load()
+    }
+
     func loadStockRequests() async {
         do {
             stockRequests = try await OperationsService.shared.stockRequests()
@@ -61,6 +66,8 @@ final class IngredientViewModel: ObservableObject {
         }
     }
 }
+
+typealias IngredientFormViewModel = IngredientViewModel
 
 @MainActor
 final class SupplierViewModel: ObservableObject {
@@ -104,9 +111,12 @@ final class SupplierViewModel: ObservableObject {
 @MainActor
 final class ApprovalViewModel: ObservableObject {
     @Published var orders: [PurchaseOrderResponse] = []
+    @Published var ingredientApprovals: [ApprovalRequest] = []
+    @Published var stockRequests: [StockRequestResponse] = []
     @Published var isLoading = false
     @Published var processingID: Int?
     @Published var errorMessage: String?
+    @Published var successMessage: String?
 
     func load() async {
         guard !isLoading else { return }
@@ -127,6 +137,8 @@ final class ApprovalViewModel: ObservableObject {
         do {
             try await OperationsService.shared.approvePurchaseOrder(id: order.id)
             await load()
+        } catch APIError.serverError(let statusCode, _) where statusCode == 403 {
+            errorMessage = "Anda tidak memiliki izin untuk memproses pengajuan ini."
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -141,6 +153,119 @@ final class ApprovalViewModel: ObservableObject {
                 reason: reason
             )
             await load()
+        } catch APIError.serverError(let statusCode, _) where statusCode == 403 {
+            errorMessage = "Anda tidak memiliki izin untuk memproses pengajuan ini."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func loadIngredientApprovals() async {
+        guard !isLoading else { return }
+        isLoading = true
+        errorMessage = nil
+        successMessage = nil
+        defer { isLoading = false }
+
+        do {
+            ingredientApprovals = try await ApprovalService.shared.approvals()
+                .filter { $0.type == "NEW_INGREDIENT" && $0.status == "PENDING" }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func loadManagementApprovals() async {
+        guard !isLoading else { return }
+        isLoading = true
+        errorMessage = nil
+        successMessage = nil
+        defer { isLoading = false }
+
+        async let stockRequest = OperationsService.shared.stockRequests()
+        async let approvalRequest = ApprovalService.shared.approvals()
+
+        do {
+            stockRequests = try await stockRequest
+        } catch {
+            errorMessage = error.localizedDescription
+            stockRequests = []
+        }
+
+        do {
+            ingredientApprovals = try await approvalRequest
+                .filter { !["APPROVED", "REJECTED", "COMPLETED"].contains($0.status.uppercased()) }
+        } catch {
+            if errorMessage == nil {
+                errorMessage = error.localizedDescription
+            }
+            ingredientApprovals = []
+        }
+    }
+
+    func approve(_ approval: ApprovalRequest) async {
+        processingID = approval.id
+        errorMessage = nil
+        defer { processingID = nil }
+        do {
+            try await ApprovalService.shared.approve(id: approval.id)
+            successMessage = "Pengajuan \(approval.requestNumber ?? "REQ-\(approval.id)") berhasil di-approve."
+            await loadManagementApprovals()
+            NotificationCenter.default.post(name: .stockRequestsChanged, object: nil)
+        } catch APIError.serverError(let statusCode, _) where statusCode == 403 {
+            errorMessage = "Anda tidak memiliki izin untuk memproses pengajuan ini."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func reject(_ approval: ApprovalRequest, reason: String) async {
+        processingID = approval.id
+        errorMessage = nil
+        defer { processingID = nil }
+        do {
+            try await ApprovalService.shared.reject(id: approval.id, reason: reason)
+            successMessage = "Pengajuan \(approval.requestNumber ?? "REQ-\(approval.id)") berhasil ditolak."
+            await loadManagementApprovals()
+            NotificationCenter.default.post(name: .stockRequestsChanged, object: nil)
+        } catch APIError.serverError(let statusCode, _) where statusCode == 403 {
+            errorMessage = "Anda tidak memiliki izin untuk memproses pengajuan ini."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func process(_ request: StockRequestResponse) async {
+        processingID = request.id
+        errorMessage = nil
+        successMessage = nil
+        defer { processingID = nil }
+
+        do {
+            let updated = try await OperationsService.shared.processStockRequest(id: request.id)
+            successMessage = "Pengajuan \(updated.requestNumber) berhasil diproses."
+            await loadManagementApprovals()
+            NotificationCenter.default.post(name: .stockRequestsChanged, object: nil)
+        } catch APIError.serverError(let statusCode, _) where statusCode == 403 {
+            errorMessage = "Anda tidak memiliki izin untuk memproses pengajuan ini."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func complete(_ request: StockRequestResponse) async {
+        processingID = request.id
+        errorMessage = nil
+        successMessage = nil
+        defer { processingID = nil }
+
+        do {
+            let updated = try await OperationsService.shared.completeStockRequest(id: request.id)
+            successMessage = "Pengajuan \(updated.requestNumber) berhasil diselesaikan."
+            await loadManagementApprovals()
+            NotificationCenter.default.post(name: .stockRequestsChanged, object: nil)
+        } catch APIError.serverError(let statusCode, _) where statusCode == 403 {
+            errorMessage = "Anda tidak memiliki izin untuk menyelesaikan pengajuan ini."
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -173,6 +298,71 @@ final class TransactionViewModel: ObservableObject {
         defer { isLoadingDetail = false }
         do {
             selectedTransaction = try await OperationsService.shared.transaction(id: id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func void(id: Int) async throws {
+        errorMessage = nil
+        try await OperationsService.shared.voidTransaction(id: id)
+        await load()
+        await loadDetail(id: id)
+    }
+}
+
+@MainActor
+final class CafeTableViewModel: ObservableObject {
+    @Published var tables: [CafeTableResponse] = []
+    @Published var isLoading = false
+    @Published var processingID: Int?
+    @Published var errorMessage: String?
+
+    func load() async {
+        guard !isLoading else { return }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            tables = try await OperationsService.shared.tables()
+                .sorted { $0.number.localizedStandardCompare($1.number) == .orderedAscending }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func create(_ request: CafeTableRequest) async throws {
+        try await OperationsService.shared.createTable(request)
+        await load()
+    }
+
+    func update(id: Int, request: CafeTableRequest) async throws {
+        try await OperationsService.shared.updateTable(id: id, request: request)
+        await load()
+    }
+
+    func updateStatus(_ table: CafeTableResponse, status: CafeTableStatus) async {
+        processingID = table.id
+        errorMessage = nil
+        defer { processingID = nil }
+
+        do {
+            try await OperationsService.shared.updateTableStatus(id: table.id, status: status)
+            await load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func delete(_ table: CafeTableResponse) async {
+        processingID = table.id
+        errorMessage = nil
+        defer { processingID = nil }
+
+        do {
+            try await OperationsService.shared.deleteTable(id: table.id)
+            await load()
         } catch {
             errorMessage = error.localizedDescription
         }

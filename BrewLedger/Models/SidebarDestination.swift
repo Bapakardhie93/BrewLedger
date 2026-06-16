@@ -14,7 +14,13 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     case ingredients
     case suppliers
     case purchaseOrders
+    case stockMovements
+    case stockRequests
+    case shiftManagement
     case transactions
+    case tables
+    case reports
+    case activityLogs
     case users
     case settings
 
@@ -41,11 +47,29 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .purchaseOrders:
             return "Persetujuan"
 
+        case .stockMovements:
+            return "Riwayat Stok"
+
+        case .stockRequests:
+            return "Pengajuan Update Stok"
+
+        case .shiftManagement:
+            return "Manajemen Shift"
+
         case .transactions:
             return "Monitor Orderan"
 
+        case .tables:
+            return "Manajemen Meja"
+
+        case .reports:
+            return "Laporan"
+
+        case .activityLogs:
+            return "Log Audit"
+
         case .users:
-            return "Kelola Users"
+            return "Manajemen User"
 
         case .settings:
             return "Pengaturan"
@@ -71,8 +95,26 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .purchaseOrders:
             return "bell"
 
+        case .stockMovements:
+            return "arrow.left.arrow.right.circle"
+
+        case .stockRequests:
+            return "shippingbox.and.arrow.backward"
+
+        case .shiftManagement:
+            return "person.badge.clock"
+
         case .transactions:
             return "cart"
+
+        case .tables:
+            return "table.furniture"
+
+        case .reports:
+            return "chart.bar"
+
+        case .activityLogs:
+            return "clock.arrow.circlepath"
 
         case .users:
             return "person.2"
@@ -83,18 +125,38 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     }
 
     func isAvailable(for role: String) -> Bool {
-        let normalizedRole = role.replacingOccurrences(of: "ROLE_", with: "")
-        if normalizedRole == "ADMIN" { return true }
+        let normalizedRole = role.replacingOccurrences(of: "ROLE_", with: "").uppercased()
+        if normalizedRole == "ADMIN" { return self != .users }
+        if normalizedRole == "GUDANG" {
+            return [
+                .dashboard,
+                .ingredients,
+                .stockMovements,
+                .stockRequests,
+                .purchaseOrders
+            ].contains(self)
+        }
 
         switch self {
-        case .products, .settings:
+        case .products, .tables, .settings:
             return true
-        case .dashboard, .purchaseOrders, .transactions:
+        case .dashboard, .transactions, .reports, .activityLogs, .shiftManagement:
+            return normalizedRole == "MANAGEMENT"
+        case .purchaseOrders:
+            return normalizedRole == "MANAGEMENT" || normalizedRole == "GUDANG"
+        case .stockMovements, .stockRequests:
             return normalizedRole == "MANAGEMENT"
         case .ingredients, .suppliers:
             return normalizedRole == "MANAGEMENT" || normalizedRole == "GUDANG"
         case .users:
-            return false
+            return normalizedRole == "MANAGEMENT"
         }
+    }
+
+    func title(for role: String) -> String {
+        let normalizedRole = role.replacingOccurrences(of: "ROLE_", with: "").uppercased()
+        return self == .dashboard && normalizedRole == "GUDANG"
+            ? "Dashboard Gudang"
+            : title
     }
 }

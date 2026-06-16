@@ -140,7 +140,7 @@ struct SettingsView: View {
     private func testConnection() async {
         connectionStatus = .testing
         do {
-            _ = try await NetworkClient.shared.requestText(endpoint: "/api/test")
+            let _: UserResponse = try await NetworkClient.shared.request(endpoint: "/api/auth/me")
             connectionStatus = .connected
         } catch {
             connectionStatus = .failed

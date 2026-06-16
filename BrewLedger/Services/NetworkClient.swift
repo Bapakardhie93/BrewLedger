@@ -5,6 +5,7 @@ enum APIError: Error {
     case noData
     case decodingError(String)
     case serverError(statusCode: Int, message: String?)
+    case transportError(String)
     case unauthorized
 }
 
@@ -18,7 +19,27 @@ extension APIError: LocalizedError {
         case .decodingError(let detail):
             return "Format respons API tidak sesuai. \(detail)"
         case .serverError(let statusCode, let message):
-            return message ?? "Server mengembalikan status \(statusCode)."
+            if let message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return message
+            }
+            switch statusCode {
+            case 400:
+                return "Permintaan tidak valid. Periksa kembali data yang diisi."
+            case 403:
+                return "Anda tidak memiliki izin untuk melakukan aksi ini."
+            case 409:
+                return "Aksi belum bisa diproses karena data terbaru sudah berubah. Silakan refresh lalu coba lagi."
+            case 404:
+                return "Data atau endpoint yang diminta tidak ditemukan."
+            case 422:
+                return "Data tidak dapat diproses oleh server."
+            case 500...599:
+                return "Terjadi kesalahan pada server (status \(statusCode))."
+            default:
+                return "Server mengembalikan status \(statusCode)."
+            }
+        case .transportError(let message):
+            return "Tidak dapat terhubung ke server. \(message)"
         case .unauthorized:
             return "Sesi berakhir atau Anda tidak memiliki akses."
         }
@@ -27,122 +48,191 @@ extension APIError: LocalizedError {
 
 private struct APIErrorResponse: Decodable {
     let message: String?
+    let error: String?
+    let errors: [String: [String]]?
+
+    enum CodingKeys: String, CodingKey {
+        case message, error, errors
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        message = try? container.decode(String.self, forKey: .message)
+        error = try? container.decode(String.self, forKey: .error)
+
+        if let values = try? container.decode([String: [String]].self, forKey: .errors) {
+            errors = values
+        } else if let values = try? container.decode([String: String].self, forKey: .errors) {
+            errors = values.mapValues { [$0] }
+        } else {
+            errors = nil
+        }
+    }
+
+    var displayMessage: String? {
+        if let message, !message.isEmpty {
+            return message
+        }
+        if let error, !error.isEmpty {
+            return error
+        }
+        return errors?
+            .sorted { $0.key < $1.key }
+            .flatMap { field, messages in
+                messages.map { "\(field): \($0)" }
+            }
+            .joined(separator: "\n")
+    }
 }
 
-class NetworkClient {
+final class NetworkClient {
     static let shared = NetworkClient()
-    
-    // We'll manage token using AppStorage or pass it explicitly.
-    // For simplicity, we can fetch it directly from UserDefaults since AppStorage uses UserDefaults under the hood.
-    var token: String? {
-        UserDefaults.standard.string(forKey: "jwt_token")
+
+    private let session: URLSession
+    private let tokenStore: TokenStoring
+
+    init(
+        session: URLSession = .shared,
+        tokenStore: TokenStoring = TokenManager.shared
+    ) {
+        self.session = session
+        self.tokenStore = tokenStore
     }
-    
-    func request<T: Codable>(endpoint: String, method: String = "GET", body: Data? = nil, requiresAuth: Bool = true) async throws -> T {
-        guard let url = URL(string: Constants.baseURL + endpoint) else {
-            throw APIError.invalidURL
+
+    func request<T: Decodable>(
+        endpoint: String,
+        method: String = "GET",
+        body: Data? = nil,
+        requiresAuth: Bool = true,
+        headers: [String: String] = [:]
+    ) async throws -> T {
+        let request = try makeRequest(
+            endpoint: endpoint,
+            method: method,
+            body: body,
+            requiresAuth: requiresAuth,
+            headers: headers
+        )
+        let data = try await perform(request)
+
+        guard !data.isEmpty else {
+            throw APIError.noData
         }
-        
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        
-        if requiresAuth {
-            guard let token = token else {
-                throw APIError.unauthorized
-            }
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        
-        request.httpBody = body
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw APIError.serverError(statusCode: 0, message: nil)
-        }
-        
-        if httpResponse.statusCode == 401 {
-            throw APIError.unauthorized
-        }
-        
-        guard (200...299).contains(httpResponse.statusCode) else {
-            let message = try? JSONDecoder().decode(APIErrorResponse.self, from: data).message
-            throw APIError.serverError(
-                statusCode: httpResponse.statusCode,
-                message: message
-            )
-        }
-        
+
         do {
-            let decoder = JSONDecoder()
-            return try decoder.decode(T.self, from: data)
+            return try JSONDecoder().decode(T.self, from: data)
         } catch {
             throw APIError.decodingError(error.localizedDescription)
         }
     }
-    
-    func requestVoid(endpoint: String, method: String = "GET", body: Data? = nil, requiresAuth: Bool = true) async throws {
-        guard let url = URL(string: Constants.baseURL + endpoint) else {
+
+    func requestVoid(
+        endpoint: String,
+        method: String = "GET",
+        body: Data? = nil,
+        requiresAuth: Bool = true,
+        headers: [String: String] = [:]
+    ) async throws {
+        let request = try makeRequest(
+            endpoint: endpoint,
+            method: method,
+            body: body,
+            requiresAuth: requiresAuth,
+            headers: headers
+        )
+        _ = try await perform(request)
+    }
+
+    func requestText(
+        endpoint: String,
+        requiresAuth: Bool = true,
+        headers: [String: String] = [:]
+    ) async throws -> String {
+        let request = try makeRequest(
+            endpoint: endpoint,
+            method: "GET",
+            body: nil,
+            requiresAuth: requiresAuth,
+            headers: headers
+        )
+        let data = try await perform(request)
+
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw APIError.noData
+        }
+        return text
+    }
+
+    private func makeRequest(
+        endpoint: String,
+        method: String,
+        body: Data?,
+        requiresAuth: Bool,
+        headers: [String: String]
+    ) throws -> URLRequest {
+        guard let baseURL = URL(string: Constants.baseURL),
+              let url = URL(string: endpoint, relativeTo: baseURL)?.absoluteURL else {
             throw APIError.invalidURL
         }
-        
+
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        
+        request.httpBody = body
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        if body != nil {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
         if requiresAuth {
-            guard let token = token else {
+            guard let token = tokenStore.getToken(), !token.isEmpty else {
+                notifySessionExpired()
                 throw APIError.unauthorized
             }
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        
-        request.httpBody = body
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
+
+        headers.forEach { key, value in
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+
+        return request
+    }
+
+    private func perform(_ request: URLRequest) async throws -> Data {
+        let data: Data
+        let response: URLResponse
+
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            throw APIError.transportError(error.localizedDescription)
+        }
+
         guard let httpResponse = response as? HTTPURLResponse else {
             throw APIError.serverError(statusCode: 0, message: nil)
         }
-        
+
         if httpResponse.statusCode == 401 {
+            notifySessionExpired()
             throw APIError.unauthorized
         }
-        
+
         guard (200...299).contains(httpResponse.statusCode) else {
-            let message = try? JSONDecoder().decode(APIErrorResponse.self, from: data).message
+            let message = try? JSONDecoder()
+                .decode(APIErrorResponse.self, from: data)
+                .displayMessage
             throw APIError.serverError(
                 statusCode: httpResponse.statusCode,
                 message: message
             )
         }
+
+        return data
     }
 
-    func requestText(endpoint: String, requiresAuth: Bool = true) async throws -> String {
-        guard let url = URL(string: Constants.baseURL + endpoint) else {
-            throw APIError.invalidURL
-        }
-
-        var request = URLRequest(url: url)
-        if requiresAuth {
-            guard let token else {
-                throw APIError.unauthorized
-            }
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw APIError.serverError(statusCode: 0, message: nil)
-        }
-        guard (200...299).contains(httpResponse.statusCode) else {
-            let message = try? JSONDecoder().decode(APIErrorResponse.self, from: data).message
-            throw APIError.serverError(statusCode: httpResponse.statusCode, message: message)
-        }
-        guard let text = String(data: data, encoding: .utf8) else {
-            throw APIError.noData
-        }
-        return text
+    private func notifySessionExpired() {
+        NotificationCenter.default.post(name: .sessionExpired, object: nil)
     }
 }

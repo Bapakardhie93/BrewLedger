@@ -42,3 +42,5 @@ class UserViewModel: ObservableObject {
         }
     }
 }
+
+typealias UserManagementViewModel = UserViewModel

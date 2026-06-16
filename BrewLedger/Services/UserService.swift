@@ -18,6 +18,22 @@ class UserService {
             requiresAuth: true
         )
     }
+
+    func getOnlineUsers(role: String? = nil) async throws -> [UserResponse] {
+        let endpoint: String
+        if let role,
+           let encodedRole = role.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            endpoint = "/api/users/online?role=\(encodedRole)"
+        } else {
+            endpoint = "/api/users/online"
+        }
+
+        return try await NetworkClient.shared.request(
+            endpoint: endpoint,
+            method: "GET",
+            requiresAuth: true
+        )
+    }
     
     func createUser(request: CreateUserRequest) async throws -> UserResponse {
         let jsonData = try JSONEncoder().encode(request)

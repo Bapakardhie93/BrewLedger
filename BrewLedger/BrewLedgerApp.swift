@@ -14,21 +14,31 @@ struct BrewLedgerApp: App {
     private var session =
         SessionManager()
 
+    @StateObject
+    private var heartbeat =
+        HeartbeatViewModel()
+
     var body: some Scene {
 
         WindowGroup {
 
-            if session.isLoggedIn {
+            Group {
+                if session.isLoggedIn {
 
-                ContentView()
+                    ContentView()
 
-            } else {
+                } else {
 
-                LoginView()
+                    LoginView()
+                }
+            }
+            .environmentObject(
+                session
+            )
+            .task(id: session.isLoggedIn) {
+                guard session.isLoggedIn else { return }
+                await heartbeat.run(session: session)
             }
         }
-        .environmentObject(
-            session
-        )
     }
 }

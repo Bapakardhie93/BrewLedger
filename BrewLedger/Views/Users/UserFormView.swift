@@ -7,6 +7,7 @@ struct UserFormView: View {
     @State private var fullName = ""
     @State private var username = ""
     @State private var password = ""
+    @State private var phoneNumber = ""
     @State private var roleID = 1
     @State private var isSaving = false
     @State private var errorMessage: String?
@@ -17,6 +18,15 @@ struct UserFormView: View {
         (3, "GUDANG", "Inventori dan purchase order"),
         (4, "KASIR", "Katalog dan transaksi POS")
     ]
+
+    init(user: UserResponse?, viewModel: UserViewModel) {
+        self.user = user
+        self.viewModel = viewModel
+        _fullName = State(initialValue: user?.fullName ?? "")
+        _username = State(initialValue: user?.username ?? "")
+        _phoneNumber = State(initialValue: user?.phoneNumber ?? "")
+        _roleID = State(initialValue: user?.role.id ?? 1)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,6 +48,7 @@ struct UserFormView: View {
                         user == nil ? "Password sementara" : "Password baru (opsional)",
                         text: $password
                     )
+                    TextField("Nomor WhatsApp/telepon", text: $phoneNumber)
                 }
 
                 Section("Hak Akses") {
@@ -64,17 +75,12 @@ struct UserFormView: View {
             )
         }
         .frame(width: 540, height: 500)
-        .onAppear {
-            guard let user else { return }
-            fullName = user.fullName
-            username = user.username
-            roleID = user.role.id
-        }
     }
 
     private var isValid: Bool {
         !fullName.trimmingCharacters(in: .whitespaces).isEmpty
             && !username.trimmingCharacters(in: .whitespaces).isEmpty
+            && !phoneNumber.trimmingCharacters(in: .whitespaces).isEmpty
             && (user != nil || !password.isEmpty)
     }
 
@@ -91,7 +97,8 @@ struct UserFormView: View {
                         fullName: fullName,
                         username: username,
                         password: password.isEmpty ? nil : password,
-                        roleId: roleID
+                        roleId: roleID,
+                        phoneNumber: phoneNumber
                     )
                 )
             } else {
@@ -100,7 +107,8 @@ struct UserFormView: View {
                         fullName: fullName,
                         username: username,
                         password: password,
-                        roleId: roleID
+                        roleId: roleID,
+                        phoneNumber: phoneNumber
                     )
                 )
             }

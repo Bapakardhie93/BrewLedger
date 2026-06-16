@@ -4,6 +4,8 @@ struct TransactionsListView: View {
     @StateObject private var viewModel = TransactionViewModel()
     @State private var searchText = ""
     @State private var showingDetail = false
+    @StateObject private var activeUserViewModel = ActiveUserViewModel()
+    @State private var showingUserDetail = false
 
     private var filteredTransactions: [TransactionResponse] {
         viewModel.transactions.filter { transaction in
@@ -19,12 +21,20 @@ struct TransactionsListView: View {
             title: "Monitor Orderan",
             subtitle: "Pantau seluruh transaksi dan rincian pembayaran"
         ) {
-            Button {
-                Task { await viewModel.load() }
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+            HStack {
+                ActiveUserProfileView(
+                    user: activeUserViewModel.currentUser,
+                    isLoading: activeUserViewModel.isLoading
+                ) {
+                    showingUserDetail = true
+                }
+                Button {
+                    Task { await viewModel.load() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
         } content: {
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 205), spacing: 14)],
@@ -59,10 +69,22 @@ struct TransactionsListView: View {
 
             content
         }
-        .task { await viewModel.load() }
+        .task {
+            async let transactions: Void = viewModel.load()
+            async let profile: Void = activeUserViewModel.load()
+            _ = await (transactions, profile)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .transactionsChanged)) { _ in
+            Task { await viewModel.load() }
+        }
+        .sheet(isPresented: $showingUserDetail) {
+            if let user = activeUserViewModel.currentUser {
+                UserDetailSheet(userID: user.id, fallback: user)
+            }
+        }
         .sheet(isPresented: $showingDetail) {
             if let transaction = viewModel.selectedTransaction {
-                TransactionDetailView(transaction: transaction)
+                TransactionDetailView(transaction: transaction, viewModel: viewModel)
             } else {
                 ProgressView("Memuat detail...")
                     .frame(width: 500, height: 300)
@@ -151,8 +173,11 @@ private struct TransactionListRow: View {
             Text(transaction.total.idr)
                 .font(.subheadline.bold())
                 .frame(width: 120, alignment: .trailing)
-            StatusPill(text: transaction.status ?? "PAID", color: .green)
-                .frame(width: 80)
+            StatusPill(
+                text: transaction.status ?? "PAID",
+                color: (transaction.status == "CANCELLED") ? .red : .green
+            )
+            .frame(width: 80)
             Image(systemName: "chevron.right")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -165,7 +190,18 @@ private struct TransactionListRow: View {
 
 private struct TransactionDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var session: SessionManager
     let transaction: TransactionResponse
+    @ObservedObject var viewModel: TransactionViewModel
+
+    @State private var showingVoidConfirm = false
+    @State private var isVoiding = false
+    @State private var voidError: String? = nil
+
+    private var canVoid: Bool {
+        let normalizedRole = session.role.replacingOccurrences(of: "ROLE_", with: "")
+        return (normalizedRole == "ADMIN" || normalizedRole == "MANAGEMENT") && transaction.status != "CANCELLED"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -177,7 +213,10 @@ private struct TransactionDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                StatusPill(text: transaction.status ?? "PAID", color: .green)
+                StatusPill(
+                    text: transaction.status ?? "PAID",
+                    color: (transaction.status == "CANCELLED") ? .red : .green
+                )
                 Button { dismiss() } label: {
                     Image(systemName: "xmark.circle.fill").font(.title2)
                 }
@@ -189,6 +228,16 @@ private struct TransactionDetailView: View {
 
             ScrollView {
                 VStack(spacing: 18) {
+                    if let voidError {
+                        Text(voidError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.red.opacity(0.1))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+
                     LazyVGrid(
                         columns: [GridItem(.flexible()), GridItem(.flexible())],
                         spacing: 12
@@ -225,11 +274,52 @@ private struct TransactionDetailView: View {
                             .font(.system(size: 25, weight: .bold))
                             .foregroundStyle(AppTheme.orange)
                     }
+
+                    if canVoid {
+                        Button {
+                            showingVoidConfirm = true
+                        } label: {
+                            HStack {
+                                if isVoiding {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Image(systemName: "trash")
+                                    Text("Void Transaksi")
+                                }
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 20)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 40)
+                            .background(Color.red)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isVoiding)
+                    }
                 }
                 .padding(24)
             }
         }
-        .frame(width: 620, height: 620)
+        .frame(width: 620, height: 640)
+        .alert("Konfirmasi Void Transaksi", isPresented: $showingVoidConfirm) {
+            Button("Batal", role: .cancel) { }
+            Button("Ya, Batalkan Transaksi", role: .destructive) {
+                Task {
+                    isVoiding = true
+                    voidError = nil
+                    do {
+                        try await viewModel.void(id: transaction.id)
+                    } catch {
+                        voidError = error.localizedDescription
+                    }
+                    isVoiding = false
+                }
+            }
+        } message: {
+            Text("Apakah Anda yakin ingin membatalkan transaksi ini? Stok bahan baku akan dikembalikan dan status transaksi akan menjadi CANCELLED.")
+        }
     }
 }
 

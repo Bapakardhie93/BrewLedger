@@ -2,11 +2,15 @@ import SwiftUI
 
 struct UserManagementView: View {
     @StateObject private var viewModel = UserViewModel()
-    @State private var showingForm = false
-    @State private var selectedUser: UserResponse?
+    @State private var showingCreateForm = false
+    @State private var editingUser: UserResponse?
     @State private var pendingDeletion: UserResponse?
     @State private var searchText = ""
     @State private var roleFilter = "Semua"
+    @EnvironmentObject private var session: SessionManager
+    @State private var detailUser: UserResponse?
+
+    private var canManage: Bool { session.normalizedRole == "MANAGEMENT" }
 
     private var filteredUsers: [UserResponse] {
         viewModel.users.filter { user in
@@ -20,7 +24,7 @@ struct UserManagementView: View {
 
     var body: some View {
         ModernPage(
-            title: "Kelola Users",
+            title: "Manajemen User",
             subtitle: "Atur akun, role, dan akses pengguna sistem"
         ) {
             HStack {
@@ -31,13 +35,14 @@ struct UserManagementView: View {
                 }
                 .buttonStyle(.bordered)
 
-                Button {
-                    selectedUser = nil
-                    showingForm = true
-                } label: {
-                    PrimaryActionLabel(title: "Tambah User", icon: "person.badge.plus")
+                if canManage {
+                    Button {
+                        showingCreateForm = true
+                    } label: {
+                        PrimaryActionLabel(title: "Tambah User", icon: "person.badge.plus")
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         } content: {
             LazyVGrid(
@@ -80,8 +85,14 @@ struct UserManagementView: View {
             content
         }
         .task { await viewModel.fetchUsers() }
-        .sheet(isPresented: $showingForm) {
-            UserFormView(user: selectedUser, viewModel: viewModel)
+        .sheet(isPresented: $showingCreateForm) {
+            UserFormView(user: nil, viewModel: viewModel)
+        }
+        .sheet(item: $editingUser) { user in
+            UserFormView(user: user, viewModel: viewModel)
+        }
+        .sheet(item: $detailUser) { user in
+            UserDetailSheet(userID: user.id, fallback: user)
         }
         .confirmationDialog(
             "Hapus pengguna?",
@@ -122,10 +133,9 @@ struct UserManagementView: View {
                 ForEach(filteredUsers) { user in
                     UserCard(
                         user: user,
-                        edit: {
-                            selectedUser = user
-                            showingForm = true
-                        },
+                        canManage: canManage,
+                        detail: { detailUser = user },
+                        edit: { editingUser = user },
                         toggle: {
                             Task { await viewModel.toggleUserStatus(user: user) }
                         },
@@ -139,6 +149,8 @@ struct UserManagementView: View {
 
 private struct UserCard: View {
     let user: UserResponse
+    let canManage: Bool
+    let detail: () -> Void
     let edit: () -> Void
     let toggle: () -> Void
     let delete: () -> Void
@@ -178,6 +190,10 @@ private struct UserCard: View {
                 }
             }
 
+            Label(user.phoneNumber ?? "Nomor WhatsApp belum diisi", systemImage: "phone.fill")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             HStack {
                 Label(
                     user.lastLogin?.apiDisplayDate ?? "Belum pernah login",
@@ -186,20 +202,24 @@ private struct UserCard: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 Spacer()
-                Menu {
-                    Button("Edit", systemImage: "pencil", action: edit)
-                    Button(
-                        user.active ? "Nonaktifkan" : "Aktifkan",
-                        systemImage: user.active ? "person.slash" : "person.badge.checkmark",
-                        action: toggle
-                    )
-                    Divider()
-                    Button("Hapus", systemImage: "trash", role: .destructive, action: delete)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .frame(width: 32, height: 28)
+                Button("Detail", systemImage: "person.text.rectangle", action: detail)
+                    .buttonStyle(.borderless)
+                if canManage {
+                    Menu {
+                        Button("Edit", systemImage: "pencil", action: edit)
+                        Button(
+                            user.active ? "Nonaktifkan" : "Aktifkan",
+                            systemImage: user.active ? "person.slash" : "person.badge.checkmark",
+                            action: toggle
+                        )
+                        Divider()
+                        Button("Hapus", systemImage: "trash", role: .destructive, action: delete)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .frame(width: 32, height: 28)
+                    }
+                    .menuStyle(.borderlessButton)
                 }
-                .menuStyle(.borderlessButton)
             }
         }
     }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PurchaseOrdersListView: View {
     @StateObject private var viewModel = ApprovalViewModel()
+    @StateObject private var activeUserViewModel = ActiveUserViewModel()
     @State private var searchText = ""
     @State private var selectedOrder: PurchaseOrderResponse?
     @State private var rejectReason = ""
@@ -52,7 +53,11 @@ struct PurchaseOrdersListView: View {
 
             content
         }
-        .task { await viewModel.load() }
+        .task {
+            async let approvals: Void = viewModel.load()
+            async let user: Void = activeUserViewModel.load()
+            _ = await (approvals, user)
+        }
         .sheet(item: $selectedOrder) { order in
             RejectOrderView(order: order, reason: $rejectReason) {
                 Task {
@@ -84,6 +89,7 @@ struct PurchaseOrdersListView: View {
                 ForEach(filteredOrders) { order in
                     ApprovalOrderCard(
                         order: order,
+                        currentUser: activeUserViewModel.currentUser,
                         isProcessing: viewModel.processingID == order.id,
                         approve: { Task { await viewModel.approve(order) } },
                         reject: {
@@ -99,6 +105,7 @@ struct PurchaseOrdersListView: View {
 
 private struct ApprovalOrderCard: View {
     let order: PurchaseOrderResponse
+    let currentUser: UserResponse?
     let isProcessing: Bool
     let approve: () -> Void
     let reject: () -> Void
@@ -145,24 +152,49 @@ private struct ApprovalOrderCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 9))
             }
 
-            HStack {
-                Button("Tolak", action: reject)
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .disabled(isProcessing)
+            Divider()
+
+            HStack(alignment: .bottom, spacing: 12) {
+                Text("Status: \(order.status.replacingOccurrences(of: "_", with: " "))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 Spacer()
-                Button(action: approve) {
-                    if isProcessing {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label("Setujui", systemImage: "checkmark")
+
+                if canProcess {
+                    HStack(spacing: 10) {
+                        Button {
+                            reject()
+                        } label: {
+                            Label("Tolak", systemImage: "xmark")
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.red)
+
+                        Button(action: approve) {
+                            if isProcessing {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Label("Setujui", systemImage: "checkmark")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
                     }
+                    .disabled(isProcessing)
+                } else {
+                    Text("Aksi tidak tersedia untuk role ini.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
-                .disabled(isProcessing)
             }
         }
+    }
+
+    private var canProcess: Bool {
+        guard let currentUser else { return false }
+        return currentUser.normalizedRole == "MANAGEMENT"
+            && ["PENDING", "REQUESTED", "WAITING_APPROVAL"].contains(order.status.uppercased())
     }
 }
 

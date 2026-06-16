@@ -20,7 +20,12 @@ struct ProductResponse: Codable, Identifiable {
     let sellingPrice: Double
 
     let description: String?
-
-    
     let active: Bool
+    let useCustomHpp: Bool?
+    let customHpp: Double?
+    let calculatedHpp: Double?
+    let hpp: Double?
+    let margin: Double?
+    let recommendedSellingPrice: Double?
+    let recipeItems: [ProductRecipeItemResponse]?
 }
