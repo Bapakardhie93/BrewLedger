@@ -270,6 +270,27 @@ final class ApprovalViewModel: ObservableObject {
             errorMessage = error.localizedDescription
         }
     }
+
+    func reject(_ request: StockRequestResponse, reason: String? = nil) async {
+        processingID = request.id
+        errorMessage = nil
+        successMessage = nil
+        defer { processingID = nil }
+
+        do {
+            let updated = try await OperationsService.shared.rejectStockRequest(
+                id: request.id,
+                reason: reason
+            )
+            successMessage = "Pengajuan \(updated.requestNumber) berhasil ditolak."
+            await loadManagementApprovals()
+            NotificationCenter.default.post(name: .stockRequestsChanged, object: nil)
+        } catch APIError.serverError(let statusCode, _) where statusCode == 403 {
+            errorMessage = "Anda tidak memiliki izin untuk menolak pengajuan ini."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
 }
 
 @MainActor

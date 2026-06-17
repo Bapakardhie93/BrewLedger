@@ -5,6 +5,7 @@ struct ApprovalListView: View {
     @StateObject private var activeUserViewModel = ActiveUserViewModel()
     @State private var selectedApproval: ApprovalRequest?
     @State private var rejectingApproval: ApprovalRequest?
+    @State private var rejectingStockRequest: StockRequestResponse?
     @State private var rejectReason = ""
 
     var body: some View {
@@ -56,6 +57,10 @@ struct ApprovalListView: View {
                             },
                             complete: { request in
                                 Task { await viewModel.complete(request) }
+                            },
+                            reject: { request in
+                                rejectReason = ""
+                                rejectingStockRequest = request
                             }
                         )
                     }
@@ -104,6 +109,14 @@ struct ApprovalListView: View {
                 Task {
                     await viewModel.reject(approval, reason: rejectReason)
                     rejectingApproval = nil
+                }
+            }
+        }
+        .sheet(item: $rejectingStockRequest) { request in
+            RejectStockRequestView(request: request, reason: $rejectReason) {
+                Task {
+                    await viewModel.reject(request, reason: rejectReason)
+                    rejectingStockRequest = nil
                 }
             }
         }
@@ -328,6 +341,35 @@ private struct RejectIngredientApprovalView: View {
             Text("Tolak Pengajuan").font(.title2.bold())
             Text("Tuliskan alasan agar Manajemen dapat memperbaiki pengajuan.")
                 .foregroundStyle(.secondary)
+            TextEditor(text: $reason)
+                .frame(height: 120)
+                .padding(8)
+                .background(Color.primary.opacity(0.04))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            HStack {
+                Button("Batal") { dismiss() }
+                Spacer()
+                Button("Kirim Penolakan", action: reject)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(24)
+        .frame(width: 480)
+    }
+}
+
+private struct RejectStockRequestView: View {
+    @Environment(\.dismiss) private var dismiss
+    let request: StockRequestResponse
+    @Binding var reason: String
+    let reject: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Tolak Pengajuan Stok").font(.title2.bold())
+            Text(request.requestNumber).font(.caption.monospaced()).foregroundStyle(.secondary)
             TextEditor(text: $reason)
                 .frame(height: 120)
                 .padding(8)

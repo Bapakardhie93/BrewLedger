@@ -25,6 +25,8 @@ extension APIError: LocalizedError {
             switch statusCode {
             case 400:
                 return "Permintaan tidak valid. Periksa kembali data yang diisi."
+            case 401:
+                return "Username atau password salah."
             case 403:
                 return "Anda tidak memiliki izin untuk melakukan aksi ini."
             case 409:
@@ -113,10 +115,37 @@ final class NetworkClient {
             requiresAuth: requiresAuth,
             headers: headers
         )
-        let data = try await perform(request)
+        let data = try await perform(request, notifiesUnauthorized: requiresAuth)
 
         guard !data.isEmpty else {
             throw APIError.noData
+        }
+
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw APIError.decodingError(error.localizedDescription)
+        }
+    }
+
+    func requestOptional<T: Decodable>(
+        endpoint: String,
+        method: String = "GET",
+        body: Data? = nil,
+        requiresAuth: Bool = true,
+        headers: [String: String] = [:]
+    ) async throws -> T? {
+        let request = try makeRequest(
+            endpoint: endpoint,
+            method: method,
+            body: body,
+            requiresAuth: requiresAuth,
+            headers: headers
+        )
+        let data = try await perform(request, notifiesUnauthorized: requiresAuth)
+
+        guard !data.isEmpty else {
+            return nil
         }
 
         do {
@@ -140,7 +169,7 @@ final class NetworkClient {
             requiresAuth: requiresAuth,
             headers: headers
         )
-        _ = try await perform(request)
+        _ = try await perform(request, notifiesUnauthorized: requiresAuth)
     }
 
     func requestText(
@@ -155,7 +184,7 @@ final class NetworkClient {
             requiresAuth: requiresAuth,
             headers: headers
         )
-        let data = try await perform(request)
+        let data = try await perform(request, notifiesUnauthorized: requiresAuth)
 
         guard let text = String(data: data, encoding: .utf8) else {
             throw APIError.noData
@@ -200,7 +229,7 @@ final class NetworkClient {
         return request
     }
 
-    private func perform(_ request: URLRequest) async throws -> Data {
+    private func perform(_ request: URLRequest, notifiesUnauthorized: Bool) async throws -> Data {
         let data: Data
         let response: URLResponse
 
@@ -215,8 +244,16 @@ final class NetworkClient {
         }
 
         if httpResponse.statusCode == 401 {
-            notifySessionExpired()
-            throw APIError.unauthorized
+            let message = try? JSONDecoder()
+                .decode(APIErrorResponse.self, from: data)
+                .displayMessage
+
+            if notifiesUnauthorized {
+                notifySessionExpired()
+                throw APIError.unauthorized
+            }
+
+            throw APIError.serverError(statusCode: httpResponse.statusCode, message: message)
         }
 
         guard (200...299).contains(httpResponse.statusCode) else {

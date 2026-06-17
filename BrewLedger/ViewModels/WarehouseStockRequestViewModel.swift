@@ -56,6 +56,12 @@ final class WarehouseStockRequestViewModel: ObservableObject {
         }
     }
 
+    func reject(_ request: StockRequestResponse, reason: String? = nil) async {
+        await mutate(request, actionName: "ditolak") {
+            try await OperationsService.shared.rejectStockRequest(id: request.id, reason: reason)
+        }
+    }
+
     private func mutate(
         _ request: StockRequestResponse,
         actionName: String,

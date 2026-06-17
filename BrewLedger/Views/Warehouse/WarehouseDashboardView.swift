@@ -208,6 +208,9 @@ struct WarehouseStockRequestsView: View {
                     },
                     complete: { request in
                         Task { await requestViewModel.complete(request) }
+                    },
+                    reject: { request in
+                        Task { await requestViewModel.reject(request) }
                     }
                 )
             }
@@ -249,6 +252,7 @@ struct StockRequestListContent: View {
     var processingID: Int? = nil
     var process: ((StockRequestResponse) -> Void)? = nil
     var complete: ((StockRequestResponse) -> Void)? = nil
+    var reject: ((StockRequestResponse) -> Void)? = nil
     @State private var selectedRequest: StockRequestResponse?
 
     var body: some View {
@@ -320,7 +324,20 @@ struct StockRequestListContent: View {
                                     .buttonStyle(.borderedProminent)
                                     .tint(.green)
                                 }
-                                if !canProcess(request) && !canComplete(request) {
+                                if canReject(request), let reject {
+                                    Button {
+                                        reject(request)
+                                    } label: {
+                                        actionLabel(
+                                            title: "Tolak",
+                                            icon: "xmark",
+                                            isProcessing: processingID == request.id
+                                        )
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .tint(.red)
+                                }
+                                if !canProcess(request) && !canComplete(request) && !canReject(request) {
                                     Text(statusHint(for: request))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -364,6 +381,14 @@ struct StockRequestListContent: View {
             && !isRequester(request)
             && !isRequesterRole(request)
             && request.status.uppercased() == "PROCESSING"
+    }
+
+    private func canReject(_ request: StockRequestResponse) -> Bool {
+        guard let role = currentUser?.normalizedRole else { return false }
+        return roleCanAct(role, in: processorRoles(for: request))
+            && !isRequester(request)
+            && !isRequesterRole(request)
+            && ["REQUESTED", "PENDING", "WAITING_APPROVAL", "PROCESSING"].contains(request.status.uppercased())
     }
 
     private func processTitle(for request: StockRequestResponse) -> String {

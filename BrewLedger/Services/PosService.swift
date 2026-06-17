@@ -35,7 +35,7 @@ final class PosService {
     }
 
     func currentShift() async throws -> CashierShiftResponse? {
-        try await NetworkClient.shared.request(endpoint: "/api/cashier-shifts/current")
+        try await NetworkClient.shared.requestOptional(endpoint: "/api/cashier-shifts/current")
     }
 
     func stockMovements() async throws -> [StockMovementResponse] {

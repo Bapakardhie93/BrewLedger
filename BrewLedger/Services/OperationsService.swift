@@ -104,6 +104,20 @@ final class OperationsService {
         return try await refreshedStockRequest(id: id)
     }
 
+    func rejectStockRequest(id: Int, reason: String? = nil) async throws -> StockRequestResponse {
+        let cleanReason = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = cleanReason?.isEmpty == false
+            ? try JSONEncoder().encode(ApprovalRejectRequest(reason: cleanReason!))
+            : nil
+
+        try await NetworkClient.shared.requestVoid(
+            endpoint: "/api/stock-requests/\(id)/reject",
+            method: "PATCH",
+            body: body
+        )
+        return try await refreshedStockRequest(id: id)
+    }
+
     private func refreshedStockRequest(id: Int) async throws -> StockRequestResponse {
         guard let request = try await stockRequests().first(where: { $0.id == id }) else {
             throw APIError.serverError(
