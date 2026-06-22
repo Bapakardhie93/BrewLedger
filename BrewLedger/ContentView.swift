@@ -10,6 +10,7 @@ struct ContentView: View {
     @AppStorage("name") private var storedName = ""
     @AppStorage("full_name") private var storedFullName = ""
     @AppStorage("email") private var storedEmail = ""
+    @Environment(\.colorScheme) private var colorScheme
 
     private var destinations: [SidebarDestination] {
         SidebarDestination.allCases.filter { $0.isAvailable(for: session.role) }
@@ -23,6 +24,9 @@ struct ContentView: View {
             selectedContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(AppTheme.background)
+                .id(selected)
+                .transition(.opacity.combined(with: .move(edge: .trailing)))
+                .animation(.spring(response: 0.42, dampingFraction: 0.86), value: selected)
                 .navigationTitle("")
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
@@ -31,10 +35,12 @@ struct ContentView: View {
                 }
         }
         .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 1080, minHeight: 700)
+        .frame(minWidth: 1120, minHeight: 720)
         .preferredColorScheme(preferredColorScheme)
         .tint(AppTheme.accent)
-        .onAppear(perform: ensureValidSelection)
+        .onAppear {
+            ensureValidSelection()
+        }
         .onChange(of: session.role) {
             ensureValidSelection()
         }
@@ -52,9 +58,9 @@ struct ContentView: View {
                         if !sectionDestinations.isEmpty {
                             VStack(alignment: .leading, spacing: 7) {
                                 Text(section.title.uppercased())
-                                    .font(.system(size: 10, weight: .bold))
+                                    .font(AppTheme.Typography.label(10, weight: .bold))
                                     .tracking(1.1)
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.secondary)
                                     .padding(.horizontal, 12)
 
                                 ForEach(sectionDestinations) { destination in
@@ -73,56 +79,113 @@ struct ContentView: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 12)
+                .padding(.vertical, 10)
             }
-
-            Rectangle()
-                .fill(AppTheme.border)
-                .frame(height: 1)
+            .scrollIndicators(.hidden)
 
             userSummary
         }
         .background(
-            LinearGradient(
-                colors: [
-                    AppTheme.sidebar,
-                    AppTheme.sidebar.opacity(0.94)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            ZStack {
+                sidebarFill
+                LinearGradient(
+                    colors: [
+                        AppTheme.accent.opacity(colorScheme == .dark ? 0.13 : 0.070),
+                        .clear,
+                        AppTheme.teal.opacity(colorScheme == .dark ? 0.10 : 0.040),
+                        AppTheme.blue.opacity(colorScheme == .dark ? 0.08 : 0.030)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+        )
+        .overlay(
+            Rectangle()
+                .fill(AppTheme.border)
+                .frame(width: 1),
+            alignment: .trailing
         )
     }
 
-    private var brandHeader: some View {
-        HStack(spacing: 11) {
-            Image(systemName: "cup.and.saucer.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
-                .background(
+    private var sidebarFill: Color {
+        colorScheme == .dark
+            ? Color(red: 0.090, green: 0.078, blue: 0.070).opacity(0.98)
+            : AppTheme.paper
+    }
+
+    private var brandMark: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: AppTheme.Radius.large)
+                .fill(
                     LinearGradient(
-                        colors: [AppTheme.amber, AppTheme.accent, AppTheme.red],
+                        colors: [AppTheme.amber, AppTheme.accent, AppTheme.plum],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .shadow(color: AppTheme.accent.opacity(0.3), radius: 9, y: 4)
+            RoundedRectangle(cornerRadius: AppTheme.Radius.large)
+                .stroke(.white.opacity(0.34), lineWidth: 1)
+            Image(systemName: "cup.and.saucer.fill")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: 42, height: 42)
+        .shadow(color: AppTheme.accent.opacity(0.22), radius: 10, y: 7)
+        .symbolEffect(.bounce, value: selected)
+    }
+
+    private var syncBadge: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(AppTheme.green)
+                .frame(width: 6, height: 6)
+                .shadow(color: AppTheme.green.opacity(0.45), radius: 4)
+            Text("Live")
+                .font(.system(size: 10, weight: .semibold))
+        }
+        .foregroundStyle(AppTheme.accent)
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(AppTheme.accentSoft)
+        .clipShape(RoundedRectangle(cornerRadius: 7))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(AppTheme.accent.opacity(0.16), lineWidth: 1)
+        )
+    }
+
+    private var brandHeader: some View {
+        HStack(spacing: 12) {
+            brandMark
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("BrewLedger")
-                    .font(.system(size: 16, weight: .bold))
-                Text("Coffee operations")
+                    .font(AppTheme.Typography.title(17))
+                    .foregroundStyle(AppTheme.ink)
+                Text("Coffee ops")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
             Spacer()
+            syncBadge
         }
         .padding(.horizontal, 14)
-        .padding(.top, 18)
-        .padding(.bottom, 15)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        colors: [.clear, AppTheme.accent.opacity(0.22), .clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(height: 1)
+                .padding(.horizontal, 14)
+        }
     }
 
     private var userSummary: some View {
@@ -139,12 +202,14 @@ struct ContentView: View {
                     )
                 )
                 .clipShape(Circle())
+                .shadow(color: AppTheme.accent.opacity(0.18), radius: 8, y: 4)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(userDisplayName)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
                 Text(roleDisplayName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.ink)
+                    .lineLimit(1)
+                Text(accountDisplayName)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -164,14 +229,40 @@ struct ContentView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
+                    .foregroundStyle(.secondary)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 15)
+        .padding(12)
+        .background(
+            ZStack {
+                userSummaryFill
+                LinearGradient(
+                    colors: [
+                        AppTheme.accent.opacity(colorScheme == .dark ? 0.10 : 0.045),
+                        AppTheme.teal.opacity(colorScheme == .dark ? 0.08 : 0.030)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.large))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.Radius.large)
+                .stroke(AppTheme.border, lineWidth: 1)
+        )
+        .padding(.horizontal, 10)
+        .padding(.bottom, 12)
+    }
+
+    private var userSummaryFill: Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.055)
+            : AppTheme.surface.opacity(0.75)
     }
 
     private var accountMenu: some View {
@@ -188,11 +279,47 @@ struct ContentView: View {
                 session.logout()
             }
         } label: {
-            Image(systemName: "person.crop.circle.fill")
-                .font(.system(size: 18))
-                .foregroundStyle(AppTheme.accent)
-                .frame(width: 30, height: 30)
-                .contentShape(Circle())
+            HStack(spacing: 9) {
+                Image(systemName: roleIcon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(
+                        LinearGradient(
+                            colors: [AppTheme.accent, AppTheme.red],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .clipShape(Circle())
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(userDisplayName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.ink)
+                        .lineLimit(1)
+                    Text(session.normalizedRole.capitalized)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: 132, alignment: .leading)
+
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 10)
+            .frame(height: 42)
+            .background(.thinMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(AppTheme.border, lineWidth: 1)
+            )
+            .shadow(color: AppTheme.softShadow, radius: 10, y: 5)
+            .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -264,16 +391,20 @@ struct ContentView: View {
             : cleanValue
     }
 
+    private var accountDisplayName: String {
+        userDisplayName == "Pengguna" ? "Akun pengguna" : userDisplayName
+    }
+
     private var roleDisplayName: String {
         switch session.normalizedRole {
         case "ADMIN":
-            return "Administrator"
+            return "Administrator Sistem"
         case "KASIR":
-            return "Kasir"
+            return "Kasir Penjualan"
         case "GUDANG":
-            return "Gudang"
+            return "Petugas Gudang"
         case "MANAGEMENT", "MANAJEMEN":
-            return "Manajemen"
+            return "Manajemen Operasional"
         default:
             return session.normalizedRole.capitalized
         }
@@ -324,47 +455,77 @@ private struct SidebarNavigationRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 11) {
-                Image(systemName: destination.systemImage)
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 21)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(isSelected ? Color.white.opacity(0.18) : AppTheme.accent.opacity(isHovering ? 0.12 : 0.06))
+                    Image(systemName: destination.systemImage)
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .frame(width: 28, height: 28)
 
                 Text(title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    .font(AppTheme.Typography.label(13, weight: isSelected ? .bold : .medium))
+                    .lineLimit(1)
 
                 Spacer()
 
                 if isSelected {
-                    Circle()
-                        .fill(.white.opacity(0.9))
-                        .frame(width: 5, height: 5)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.85))
                 }
             }
-            .foregroundStyle(isSelected ? .white : .primary.opacity(0.78))
+            .foregroundStyle(isSelected ? .white : AppTheme.ink.opacity(isHovering ? 0.92 : 0.70))
             .padding(.horizontal, 12)
-            .frame(height: 39)
+            .frame(height: 40)
             .background(
-                Group {
+                ZStack {
                     if isSelected {
                         LinearGradient(
-                            colors: [AppTheme.accent, AppTheme.red],
+                            colors: [AppTheme.accent, AppTheme.red.opacity(0.92), AppTheme.plum.opacity(0.88)],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
                     } else {
-                        Color.primary.opacity(isHovering ? 0.065 : 0)
+                        AppTheme.elevatedCard.opacity(isHovering ? 1 : 0)
                     }
+                    LinearGradient(
+                        colors: [.white.opacity(isSelected ? 0.22 : 0), .clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
                 }
             )
-            .clipShape(RoundedRectangle(cornerRadius: 11))
-            .shadow(
-                color: isSelected ? AppTheme.accent.opacity(0.22) : .clear,
-                radius: 8,
-                y: 4
+            .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.small))
+            .overlay(
+                RoundedRectangle(cornerRadius: AppTheme.Radius.small)
+                    .stroke(
+                        isSelected ? Color.white.opacity(0.18) : AppTheme.border.opacity(isHovering ? 1 : 0),
+                        lineWidth: 1
+                    )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 11))
+            .shadow(
+                color: isSelected ? AppTheme.accent.opacity(0.28) : .clear,
+                radius: 16,
+                y: 8
+            )
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(.white.opacity(0.82))
+                        .frame(width: 3, height: 22)
+                        .padding(.leading, 3)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .offset(x: isHovering && !isSelected ? 3 : 0)
+            .scaleEffect(isSelected ? 1.015 : (isHovering ? 1.008 : 1), anchor: .leading)
+            .contentShape(RoundedRectangle(cornerRadius: AppTheme.Radius.small))
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
+        .animation(.spring(response: 0.26, dampingFraction: 0.78), value: isHovering)
+        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: isSelected)
     }
 }
 

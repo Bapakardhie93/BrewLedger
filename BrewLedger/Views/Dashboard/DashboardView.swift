@@ -15,6 +15,7 @@ private enum DashboardTheme {
 struct DashboardView: View {
     @ObservedObject private var viewModel: DashboardViewModel
     @AppStorage("compact_dashboard") private var compactDashboard = false
+    @State private var didReveal = false
 
     init(viewModel: DashboardViewModel) {
         self.viewModel = viewModel
@@ -22,17 +23,7 @@ struct DashboardView: View {
 
     var body: some View {
         ZStack {
-            DashboardTheme.background.ignoresSafeArea()
-            LinearGradient(
-                colors: [
-                    DashboardTheme.orange.opacity(0.045),
-                    .clear,
-                    DashboardTheme.blue.opacity(0.025)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            AppBackground()
 
             if viewModel.isLoading && viewModel.dashboard == nil {
                 DashboardLoadingView()
@@ -67,6 +58,7 @@ struct DashboardView: View {
                     }
 
                     BusinessPulseCard(dashboard: dashboard)
+                        .transition(.asymmetric(insertion: .scale(scale: 0.98).combined(with: .opacity), removal: .opacity))
 
                     LazyVGrid(
                         columns: metricColumns(for: proxy.size.width),
@@ -103,6 +95,7 @@ struct DashboardView: View {
                             caption: "menunggu tindakan"
                         )
                     }
+                    .animation(.spring(response: 0.58, dampingFraction: 0.86).delay(0.06), value: didReveal)
 
                     LazyVGrid(
                         columns: summaryColumns(for: proxy.size.width),
@@ -124,6 +117,7 @@ struct DashboardView: View {
                             tint: .purple
                         )
                     }
+                    .animation(.spring(response: 0.58, dampingFraction: 0.86).delay(0.12), value: didReveal)
 
                     if proxy.size.width >= 900 {
                         HStack(alignment: .top, spacing: 16) {
@@ -153,11 +147,19 @@ struct DashboardView: View {
                     RecentTransactionsCard(transactions: dashboard.recentTransactions)
                 }
                 .padding(compactDashboard ? 18 : 28)
-                .frame(maxWidth: 1380)
+                .frame(maxWidth: 1320)
                 .frame(maxWidth: .infinity)
+                .opacity(didReveal ? 1 : 0)
+                .offset(y: didReveal ? 0 : 14)
             }
+            .scrollIndicators(.hidden)
             .refreshable {
                 await viewModel.loadDashboard(forceRefresh: true)
+            }
+            .onAppear {
+                withAnimation(.spring(response: 0.70, dampingFraction: 0.86)) {
+                    didReveal = true
+                }
             }
         }
     }
@@ -185,52 +187,96 @@ private struct DashboardHeader: View {
     let refresh: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 18) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Selamat datang kembali")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DashboardTheme.orange)
-                Text("Ringkasan bisnis")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                Text("Pantau penjualan, transaksi, dan kesehatan stok dalam satu tampilan.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        GlassCard(tint: DashboardTheme.orange, minHeight: 124) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 22) {
+                    headerCopy
+                    Spacer(minLength: 18)
+                    headerControls
+                }
+
+                VStack(alignment: .leading, spacing: 18) {
+                    headerCopy
+                    headerControls
+                }
             }
+        }
+        .overlay(alignment: .topLeading) {
+            LinearGradient(
+                colors: [.white.opacity(0), .white.opacity(0.24), .white.opacity(0)],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: 220, height: 2)
+            .offset(x: -20)
+            .opacity(0.32)
+        }
+        .clipped()
+    }
 
-            Spacer()
+    private var headerCopy: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Selamat datang")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(DashboardTheme.orange)
+            Text("Pusat kendali kedai")
+                .font(AppTheme.Typography.display(31))
+                .foregroundStyle(AppTheme.ink)
+                .contentTransition(.numericText())
+            Text("Pantau penjualan, transaksi, dan stok dalam satu tampilan yang mudah dipindai.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+    }
 
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(DashboardTheme.green)
-                    .frame(width: 7, height: 7)
-                Text("Data tersinkron")
+    private var headerControls: some View {
+        HStack(spacing: 12) {
+            DashboardOrbit()
+                .frame(width: 76, height: 76)
+
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(DashboardTheme.green)
+                        .frame(width: 7, height: 7)
+                        .shadow(color: DashboardTheme.green.opacity(0.45), radius: 5)
+                    Text("Sinkron")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.ink.opacity(0.80))
+                }
+                .padding(.horizontal, 11)
+                .frame(height: 32)
+                .background(DashboardTheme.green.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.small))
+                .overlay(
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.small)
+                        .stroke(DashboardTheme.green.opacity(0.18), lineWidth: 1)
+                )
+
+                Text(generatedAt.dashboardDate)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
             Button(action: refresh) {
                 if isRefreshing {
                     ProgressView()
                         .controlSize(.small)
+                        .frame(width: 19, height: 19)
                 } else {
                     Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .semibold))
                 }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.borderedProminent)
+            .tint(DashboardTheme.orange)
             .controlSize(.large)
             .disabled(isRefreshing)
             .help("Perbarui data")
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Terakhir diperbarui")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                Text(generatedAt.dashboardDate)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-            .frame(width: 108, alignment: .leading)
         }
+        .padding(.leading, 4)
     }
 }
 
@@ -277,7 +323,7 @@ private struct DashboardLoadingView: View {
                 }
             }
             .padding(28)
-            .frame(maxWidth: 1380)
+            .frame(maxWidth: 1320)
             .frame(maxWidth: .infinity)
         }
         .overlay(alignment: .topTrailing) {
@@ -290,24 +336,25 @@ private struct DashboardLoadingView: View {
 
     private func loadingPanel(height: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: 18)
-            .fill(Color.primary.opacity(0.045))
+            .fill(AppTheme.paper)
             .frame(maxWidth: .infinity)
             .frame(height: height)
             .overlay(
                 RoundedRectangle(cornerRadius: 18)
-                    .stroke(DashboardTheme.border)
+                    .stroke(AppTheme.border)
             )
     }
 
     private func loadingBar(width: CGFloat, height: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: height / 2)
-            .fill(Color.primary.opacity(0.065))
+            .fill(Color.black.opacity(0.08))
             .frame(width: width, height: height)
     }
 }
 
 private struct BusinessPulseCard: View {
     let dashboard: DashboardStats
+    @State private var didAppear = false
 
     private var targetProgress: Double {
         min(max(Double(dashboard.todayTransactions) / 100, 0), 1)
@@ -315,98 +362,145 @@ private struct BusinessPulseCard: View {
 
     var body: some View {
         DashboardCard {
-            HStack(spacing: 26) {
-                VStack(alignment: .leading, spacing: 15) {
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(DashboardTheme.green)
-                            .frame(width: 7, height: 7)
-                            .shadow(color: DashboardTheme.green.opacity(0.6), radius: 5)
-                        Text("PERFORMA HARI INI")
-                            .font(.system(size: 10, weight: .bold))
-                            .tracking(1.2)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Text(dashboard.todaySales.rupiah)
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .minimumScaleFactor(0.7)
-
-                    HStack(spacing: 10) {
-                        ChangeBadge(value: dashboard.salesChangePercentage)
-                        Text("Pendapatan berjalan dari \(dashboard.todayTransactions) transaksi")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 26) {
+                    revenueBlock
+                    Divider().frame(height: 115)
+                    activityBlock
+                    Divider().frame(height: 115)
+                    targetBlock.frame(width: 190, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Divider()
-                    .frame(height: 115)
-
-                VStack(alignment: .leading, spacing: 13) {
-                    HStack {
-                        Text("Aktivitas 7 hari")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Text(dashboard.lastSevenDays.map(\.sales).reduce(0, +).compactCurrency)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(DashboardTheme.orange)
-                    }
-
-                    if dashboard.lastSevenDays.contains(where: { $0.sales > 0 }) {
-                        Chart(dashboard.lastSevenDays) { day in
-                            AreaMark(
-                                x: .value("Hari", day.dayLabel),
-                                y: .value("Penjualan", day.sales)
-                            )
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [DashboardTheme.orange.opacity(0.28), .clear],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-
-                            LineMark(
-                                x: .value("Hari", day.dayLabel),
-                                y: .value("Penjualan", day.sales)
-                            )
-                            .foregroundStyle(DashboardTheme.orange)
-                            .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        }
-                        .chartXAxis(.hidden)
-                        .chartYAxis(.hidden)
-                        .frame(height: 78)
-                    } else {
-                        HStack(spacing: 8) {
-                            Image(systemName: "chart.line.flattrend.xyaxis")
-                            Text("Belum ada aktivitas penjualan")
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, minHeight: 78)
-                    }
+                VStack(alignment: .leading, spacing: 18) {
+                    revenueBlock
+                    activityBlock
+                    targetBlock
                 }
-                .frame(maxWidth: .infinity)
-
-                Divider()
-                    .frame(height: 115)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Target transaksi")
-                        .font(.subheadline.weight(.semibold))
-                    Text("\(dashboard.todayTransactions) / 100")
-                        .font(.system(size: 23, weight: .bold, design: .rounded))
-                    ProgressView(value: targetProgress)
-                        .tint(DashboardTheme.green)
-                    Text("\(Int(targetProgress * 100))% target harian tercapai")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(width: 190, alignment: .leading)
             }
             .padding(.vertical, 4)
+        }
+        .onAppear {
+            withAnimation(.spring(response: 0.8, dampingFraction: 0.82).delay(0.12)) {
+                didAppear = true
+            }
+        }
+    }
+
+    private var revenueBlock: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(DashboardTheme.green)
+                    .frame(width: 7, height: 7)
+                    .shadow(color: DashboardTheme.green.opacity(0.6), radius: 5)
+                Text("PERFORMA HARI INI")
+                    .font(AppTheme.Typography.label(10, weight: .bold))
+                    .tracking(1.2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(dashboard.todaySales.rupiah)
+                .font(AppTheme.Typography.display(32))
+                .foregroundStyle(AppTheme.ink)
+                .minimumScaleFactor(0.7)
+                .contentTransition(.numericText())
+
+            HStack(spacing: 10) {
+                ChangeBadge(value: dashboard.salesChangePercentage)
+                Text("Pendapatan berjalan dari \(dashboard.todayTransactions) transaksi")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var activityBlock: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                Text("Aktivitas 7 hari")
+                    .font(AppTheme.Typography.label(13, weight: .bold))
+                    .foregroundStyle(AppTheme.ink)
+                Spacer()
+                Text(dashboard.lastSevenDays.map(\.sales).reduce(0, +).compactCurrency)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(DashboardTheme.orange)
+            }
+
+            if dashboard.lastSevenDays.contains(where: { $0.sales > 0 }) {
+                Chart(dashboard.lastSevenDays) { day in
+                    AreaMark(
+                        x: .value("Hari", day.dayLabel),
+                        y: .value("Penjualan", day.sales)
+                    )
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [DashboardTheme.orange.opacity(0.28), .clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                    LineMark(
+                        x: .value("Hari", day.dayLabel),
+                        y: .value("Penjualan", day.sales)
+                    )
+                    .foregroundStyle(DashboardTheme.orange)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                }
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .frame(height: 78)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "chart.line.flattrend.xyaxis")
+                    Text("Belum ada aktivitas penjualan")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 78)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var targetBlock: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Target transaksi")
+                .font(AppTheme.Typography.label(13, weight: .bold))
+                .foregroundStyle(AppTheme.ink)
+            Text("\(dashboard.todayTransactions) / 100")
+                .font(AppTheme.Typography.title(24))
+                .foregroundStyle(AppTheme.ink)
+            ProgressView(value: targetProgress)
+                .tint(DashboardTheme.green)
+                .scaleEffect(x: didAppear ? 1 : 0.72, y: 1, anchor: .leading)
+            Text("\(Int(targetProgress * 100))% target harian tercapai")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct DashboardOrbit: View {
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(AppTheme.accent.opacity(0.13), lineWidth: 9)
+            Circle()
+                .trim(from: 0.12, to: 0.76)
+                .stroke(
+                    LinearGradient(
+                        colors: [DashboardTheme.orange, DashboardTheme.amber, DashboardTheme.green],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                )
+                .rotationEffect(.degrees(18))
+            Image(systemName: "bolt.horizontal.circle.fill")
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(DashboardTheme.orange)
+                .shadow(color: DashboardTheme.orange.opacity(0.35), radius: 10)
         }
     }
 }
@@ -438,14 +532,16 @@ private struct MetricCard: View {
                 }
 
                 Text(value)
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .font(AppTheme.Typography.title(22))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
+                    .contentTransition(.numericText())
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
                             .font(.caption.weight(.semibold))
+                            .foregroundStyle(AppTheme.ink)
                         Text(caption)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -481,8 +577,8 @@ private struct ChangeBadge: View {
         .foregroundStyle(value >= 0 ? DashboardTheme.green : DashboardTheme.red)
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background((value >= 0 ? DashboardTheme.green : DashboardTheme.red).opacity(0.11))
-        .clipShape(Capsule())
+        .background((value >= 0 ? DashboardTheme.green : DashboardTheme.red).opacity(0.18))
+        .clipShape(RoundedRectangle(cornerRadius: 7))
     }
 }
 
@@ -496,7 +592,8 @@ private struct RevenueCard: View {
             Text("Total Pendapatan")
                 .font(.caption)
             Text(totalSales.rupiah)
-                .font(.system(size: 23, weight: .bold))
+                .font(AppTheme.Typography.title(23))
+                .contentTransition(.numericText())
             Text("Semua waktu")
                 .font(.caption2)
         }
@@ -510,6 +607,13 @@ private struct RevenueCard: View {
                 endPoint: .bottomTrailing
             )
         )
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: "chart.line.uptrend.xyaxis")
+                .font(.system(size: 52, weight: .bold))
+                .foregroundStyle(.white.opacity(0.16))
+                .rotationEffect(.degrees(-4))
+                .padding(16)
+        }
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: DashboardTheme.red.opacity(0.16), radius: 14, y: 8)
     }
@@ -532,7 +636,9 @@ private struct SummaryCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(value)
-                    .font(.system(size: 23, weight: .bold))
+                    .font(AppTheme.Typography.title(23))
+                    .foregroundStyle(AppTheme.ink)
+                    .contentTransition(.numericText())
                 Text(caption)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -572,10 +678,11 @@ private struct SalesTrendCard: View {
                 .chartYAxis {
                     AxisMarks { value in
                         AxisGridLine(stroke: StrokeStyle(dash: [3]))
-                            .foregroundStyle(.secondary.opacity(0.18))
+                            .foregroundStyle(Color.black.opacity(0.08))
                         AxisValueLabel {
                             if let amount = value.as(Double.self) {
                                 Text(amount.compactCurrency)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -624,6 +731,7 @@ private struct CategoryChartCard: View {
                     }
                 }
                 .lineLimit(1)
+                .foregroundStyle(.secondary)
             }
         }
     }
@@ -646,8 +754,9 @@ private struct TransactionVolumeCard: View {
                 .chartYAxis {
                     AxisMarks { _ in
                         AxisGridLine(stroke: StrokeStyle(dash: [3]))
-                            .foregroundStyle(.secondary.opacity(0.18))
+                            .foregroundStyle(Color.black.opacity(0.08))
                         AxisValueLabel()
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .frame(height: 180)
@@ -681,9 +790,11 @@ private struct BestProductsCard: View {
                                 HStack {
                                     Text(product.productName)
                                         .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(AppTheme.ink)
                                     Spacer()
                                     Text("\(product.quantitySold) terjual")
                                         .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
                                 ProgressView(
                                     value: Double(product.quantitySold),
@@ -729,6 +840,7 @@ private struct CriticalStocksCard: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(stock.name)
                                     .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(AppTheme.ink)
                                 Text("\(stock.currentStock.cleanNumber) \(stock.unit) tersisa")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -765,6 +877,7 @@ private struct RecentTransactionsCard: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text(transaction.cashierName)
                                 .font(.caption)
+                                .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text(transaction.transactionDate.dashboardTime)
                                 .font(.caption)
@@ -772,6 +885,7 @@ private struct RecentTransactionsCard: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text(transaction.total.rupiah)
                                 .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppTheme.ink)
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                             Text(transaction.status)
                                 .font(.caption2.bold())
@@ -810,9 +924,11 @@ private struct TransactionHeader: View {
 }
 
 private struct DashboardCard<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
     var title: String?
     var subtitle: String?
     @ViewBuilder let content: Content
+    @State private var isHovering = false
     init(
         title: String? = nil,
         subtitle: String? = nil,
@@ -828,7 +944,8 @@ private struct DashboardCard<Content: View>: View {
             if let title {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.headline)
+                        .font(AppTheme.Typography.label(14, weight: .bold))
+                        .foregroundStyle(AppTheme.ink)
                     if let subtitle {
                         Text(subtitle)
                             .font(.caption2)
@@ -842,20 +959,56 @@ private struct DashboardCard<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(
             ZStack {
-                DashboardTheme.card
+                colorScheme == .dark
+                    ? Color(red: 0.115, green: 0.105, blue: 0.098).opacity(0.96)
+                    : AppTheme.paper
                 LinearGradient(
-                    colors: [Color.white.opacity(0.018), .clear],
+                    colors: [
+                        Color.white.opacity(colorScheme == .dark ? 0.050 : 0.56),
+                        DashboardTheme.orange.opacity(0.08),
+                        .clear
+                    ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
             }
         )
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .foregroundStyle(AppTheme.ink)
+        .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.large))
         .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(DashboardTheme.border, lineWidth: 1)
+            RoundedRectangle(cornerRadius: AppTheme.Radius.large)
+                .stroke(
+                    LinearGradient(
+                        colors: [
+                            colorScheme == .dark ? Color.white.opacity(0.11) : AppTheme.border,
+                            DashboardTheme.orange.opacity(isHovering ? 0.22 : 0.08),
+                            Color.white.opacity(colorScheme == .dark ? 0.08 : 0.42)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
         )
-        .shadow(color: .black.opacity(0.035), radius: 10, y: 4)
+        .overlay(alignment: .topLeading) {
+            LinearGradient(
+                colors: [.clear, Color.white.opacity(colorScheme == .dark ? 0.10 : 0.48), .clear],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: 190, height: 2)
+            .offset(x: isHovering ? 220 : -210)
+            .opacity(isHovering ? 0.65 : 0)
+        }
+        .shadow(
+            color: colorScheme == .dark ? Color.black.opacity(0.26) : AppTheme.softShadow,
+            radius: isHovering ? 20 : 10,
+            y: isHovering ? 10 : 5
+        )
+        .scaleEffect(isHovering ? 1.004 : 1)
+        .offset(y: isHovering ? -1 : 0)
+        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: isHovering)
+        .onHover { isHovering = $0 }
     }
 }
 

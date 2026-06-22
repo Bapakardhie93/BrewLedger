@@ -8,15 +8,21 @@ struct UserFormView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var phoneNumber = ""
-    @State private var roleID = 1
+    @State private var selectedRoleName = "MANAGEMENT"
     @State private var isSaving = false
     @State private var errorMessage: String?
 
-    private let roles = [
-        (1, "ADMIN", "Akses penuh ke seluruh sistem"),
-        (2, "MANAGEMENT", "Dashboard, approval, dan laporan"),
-        (3, "GUDANG", "Inventori dan purchase order"),
-        (4, "KASIR", "Katalog dan transaksi POS")
+    private let roleDescriptions = [
+        "MANAGEMENT": "Dashboard, approval, dan laporan",
+        "GUDANG": "Inventori dan purchase order",
+        "KASIR": "Katalog dan transaksi POS"
+    ]
+
+    private let roleSortOrder = ["MANAGEMENT", "GUDANG", "KASIR"]
+    private let documentedRoleIDs = [
+        "MANAGEMENT": 1,
+        "GUDANG": 2,
+        "KASIR": 3
     ]
 
     init(user: UserResponse?, viewModel: UserViewModel) {
@@ -25,7 +31,8 @@ struct UserFormView: View {
         _fullName = State(initialValue: user?.fullName ?? "")
         _username = State(initialValue: user?.username ?? "")
         _phoneNumber = State(initialValue: user?.phoneNumber ?? "")
-        _roleID = State(initialValue: user?.role.id ?? 1)
+        let initialRole = user?.normalizedRole ?? "MANAGEMENT"
+        _selectedRoleName = State(initialValue: ["MANAGEMENT", "GUDANG", "KASIR"].contains(initialRole) ? initialRole : "MANAGEMENT")
     }
 
     var body: some View {
@@ -52,13 +59,13 @@ struct UserFormView: View {
                 }
 
                 Section("Hak Akses") {
-                    Picker("Role", selection: $roleID) {
-                        ForEach(roles, id: \.0) { role in
+                    Picker("Role", selection: $selectedRoleName) {
+                        ForEach(roleOptions) { role in
                             VStack(alignment: .leading) {
-                                Text(role.1)
-                                Text(role.2).font(.caption)
+                                Text(role.name)
+                                Text(roleDescription(for: role)).font(.caption)
                             }
-                            .tag(role.0)
+                            .tag(role.name)
                         }
                     }
                 }
@@ -81,10 +88,57 @@ struct UserFormView: View {
         !fullName.trimmingCharacters(in: .whitespaces).isEmpty
             && !username.trimmingCharacters(in: .whitespaces).isEmpty
             && !phoneNumber.trimmingCharacters(in: .whitespaces).isEmpty
+            && selectedRoleID != nil
             && (user != nil || !password.isEmpty)
     }
 
+    private var selectedRoleID: Int? {
+        backendRolesByName[selectedRoleName]?.id ?? documentedRoleIDs[selectedRoleName]
+    }
+
+    private var backendRolesByName: [String: RoleResponse] {
+        var rolesByName: [String: RoleResponse] = [:]
+        for role in viewModel.users.map(\.role) + [user?.role].compactMap({ $0 }) {
+            let normalizedName = role.name.normalizedRoleName
+            if roleSortOrder.contains(normalizedName) {
+                rolesByName[normalizedName] = role
+            }
+        }
+        return rolesByName
+    }
+
+    private var roleOptions: [RoleOption] {
+        let backendRolesByName = backendRolesByName
+
+        return roleSortOrder.map { roleName in
+            RoleOption(
+                name: roleName,
+                description: backendRolesByName[roleName]?.description ?? roleDescriptions[roleName]
+            )
+        }
+        .sorted { lhs, rhs in
+            let lhsIndex = roleSortOrder.firstIndex(of: lhs.name) ?? Int.max
+            let rhsIndex = roleSortOrder.firstIndex(of: rhs.name) ?? Int.max
+            if lhsIndex == rhsIndex {
+                return lhs.name < rhs.name
+            }
+            return lhsIndex < rhsIndex
+        }
+    }
+
+    private func roleDescription(for role: RoleOption) -> String {
+        if let description = role.description, !description.isEmpty {
+            return description
+        }
+        return "Hak akses pengguna"
+    }
+
     private func saveUser() async {
+        guard let roleID = selectedRoleID else {
+            errorMessage = "Role \(selectedRoleName) tidak valid."
+            return
+        }
+
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
@@ -118,4 +172,11 @@ struct UserFormView: View {
             errorMessage = error.localizedDescription
         }
     }
+}
+
+private struct RoleOption: Identifiable {
+    let name: String
+    let description: String?
+
+    var id: String { name }
 }

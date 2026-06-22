@@ -17,7 +17,7 @@ struct UserManagementView: View {
             let matchesSearch = searchText.isEmpty
                 || user.fullName.localizedCaseInsensitiveContains(searchText)
                 || user.username.localizedCaseInsensitiveContains(searchText)
-            let matchesRole = roleFilter == "Semua" || user.role.name == roleFilter
+            let matchesRole = roleFilter == "Semua" || user.normalizedRole == roleFilter
             return matchesSearch && matchesRole
         }
     }
@@ -74,7 +74,7 @@ struct UserManagementView: View {
                     SearchField(prompt: "Cari nama atau username", text: $searchText)
                     Picker("Role", selection: $roleFilter) {
                         Text("Semua").tag("Semua")
-                        ForEach(["ADMIN", "MANAGEMENT", "GUDANG", "KASIR"], id: \.self) {
+                        ForEach(["MANAGEMENT", "GUDANG", "KASIR"], id: \.self) {
                             Text($0).tag($0)
                         }
                     }
